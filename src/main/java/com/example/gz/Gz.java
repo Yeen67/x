@@ -238,7 +238,7 @@ public class Gz {
                 return 1;
             }))
             .then(Commands.literal("event").executes(c -> {
-                if (!running || event != 0) return 0;
+                if (!running || Gz.this.event != 0) return 0;
                 startEvent(c.getSource().getPlayerOrException());
                 return 1;
             }))
