@@ -44,7 +44,7 @@ public class GzClient {
 
         // панель артефактов вверху экрана
         modBus.addListener((RegisterHudLayersEvent e) -> e.registerAboveAll(
-                Identifier.fromNamespaceAndPath("gz", "artifacts"), (graphics, delta) -> {
+                Identifier.fromNamespaceAndPath("gz", "artifacts"), graphics -> {
             Minecraft mc = Minecraft.getInstance();
             if (mc.player == null) return;
             int shown = 0;
