@@ -29,3 +29,13 @@ jobs:
           name: grozovoy-zabeg
           path: build/libs/*.jar
           if-no-files-found: error
+
+      - name: Show API
+        if: always()
+        run: |
+          CP=$(find . $HOME/.gradle -name '*.jar' | tr '\n' ':')
+          p() { echo "== $1"; javap -cp "$CP" "$1" | grep -E "$2" || true; }
+          p 'net.neoforged.neoforge.client.event.ScreenEvent$Render' '.'
+          p 'net.minecraft.client.Minecraft' 'setScreen|Screen screen| gui;'
+          p 'net.minecraft.client.gui.Gui' 'Screen'
+          p 'net.minecraft.client.gui.screens.Screen' 'extract|render|mouse'
