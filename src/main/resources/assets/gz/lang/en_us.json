@@ -11,5 +11,13 @@
   "item.gz.comet_scarf": "Comet Scarf",
   "itemGroup.gz": "Storm Run",
   "key.gz.slide": "Slide / Slam",
-  "key.gz.dash": "Dash"
+  "key.gz.dash": "Dash",
+  "item.gz.sharp_flint": "Sharp Flint",
+  "item.gz.hawk_eye": "Hawk Eye",
+  "item.gz.blast_powder": "Blast Powder",
+  "item.gz.thorn_vine": "Thorn Vine",
+  "item.gz.iron_heart": "Iron Heart",
+  "item.gz.swift_sandals": "Swift Sandals",
+  "item.gz.lucky_coin": "Lucky Coin",
+  "item.gz.hunter_seal": "Hunter Seal"
 }

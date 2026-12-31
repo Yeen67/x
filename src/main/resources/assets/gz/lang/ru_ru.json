@@ -11,5 +11,13 @@
   "item.gz.comet_scarf": "Шарф кометы",
   "itemGroup.gz": "Грозовой забег",
   "key.gz.slide": "Подкат / удар вниз",
-  "key.gz.dash": "Рывок"
+  "key.gz.dash": "Рывок",
+  "item.gz.sharp_flint": "Острый кремень",
+  "item.gz.hawk_eye": "Глаз ястреба",
+  "item.gz.blast_powder": "Взрывной порох",
+  "item.gz.thorn_vine": "Шипастая лоза",
+  "item.gz.iron_heart": "Железное сердце",
+  "item.gz.swift_sandals": "Лёгкие сандалии",
+  "item.gz.lucky_coin": "Счастливая монета",
+  "item.gz.hunter_seal": "Печать охотника"
 }

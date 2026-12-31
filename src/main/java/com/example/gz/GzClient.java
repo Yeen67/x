@@ -4,6 +4,11 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
+import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
+import java.util.List;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.phys.Vec3;
@@ -33,15 +38,60 @@ public class GzClient {
             e.register(DASH);
         });
         NeoForge.EVENT_BUS.addListener(this::tick);
+
+        modBus.addListener((RegisterClientPayloadHandlersEvent e) ->
+                e.register(ItemsPayload.TYPE, (payload, context) -> items = payload.counts()));
+
+        // панель артефактов вверху экрана
+        modBus.addListener((RegisterGuiLayersEvent e) -> e.registerAboveAll(
+                Identifier.fromNamespaceAndPath("gz", "artifacts"), (graphics, delta) -> {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player == null) return;
+            int shown = 0;
+            for (int i = 0; i < items.size(); i++) if (items.get(i) > 0) shown++;
+            int perRow = 10;
+            int slot = 0;
+            for (int i = 0; i < items.size(); i++) {
+                if (items.get(i) <= 0) continue;
+                int row = slot / perRow;
+                int inRow = Math.min(perRow, shown - row * perRow);
+                int x = graphics.guiWidth() / 2 - inRow * 11 + (slot % perRow) * 22;
+                int y = 4 + row * 22;
+                graphics.item(new ItemStack(Gz.ARTIFACTS.get(i).get()), x + 3, y);
+                if (items.get(i) > 1) graphics.text(mc.font, "x" + items.get(i), x + 11, y + 11, 0xFFFFFFFF);
+                slot++;
+            }
+        }));
     }
 
+    private static List<Integer> items = List.of();
+    private final boolean[] held = new boolean[4];
+    private final int[] tapped = {-100, -100, -100, -100};
+    private int age;
+
     private static int count(LocalPlayer p, Item item) {
-        int total = 0;
-        for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
-            var stack = p.getInventory().getItem(i);
-            if (stack.is(item)) total += stack.getCount();
+        int id = Gz.index(item);
+        return id >= 0 && id < items.size() ? items.get(id) : 0;
+    }
+
+    // какая клавиша движения нажата дважды подряд: вперёд, назад, влево, вправо
+    private int doubleTap(Minecraft mc) {
+        KeyMapping[] keys = {mc.options.keyUp, mc.options.keyDown, mc.options.keyLeft, mc.options.keyRight};
+        int result = -1;
+        age++;
+        for (int i = 0; i < 4; i++) {
+            boolean down = keys[i].isDown();
+            if (down && !held[i]) {
+                if (age - tapped[i] <= 6) {
+                    result = i;
+                    tapped[i] = -100;
+                } else {
+                    tapped[i] = age;
+                }
+            }
+            held[i] = down;
         }
-        return total;
+        return result;
     }
 
     private void setState(LocalPlayer p, int next) {
@@ -77,16 +127,22 @@ public class GzClient {
             charges++;
             recharge = 0;
         }
-        while (DASH.consumeClick()) {
-            if (charges <= 0) continue;
+        int tap = doubleTap(mc);
+        boolean dashKey = false;
+        while (DASH.consumeClick()) dashKey = true;
+        if ((dashKey || tap >= 0) && charges > 0) {
             charges--;
             Vec3 look = p.getLookAngle();
-            Vec3 flat = new Vec3(look.x, 0, look.z).normalize();
-            p.setDeltaMovement(flat.x * 1.1, Math.max(p.getDeltaMovement().y, 0.1), flat.z * 1.1);
-            dirX = flat.x;
-            dirZ = flat.z;
+            Vec3 forward = new Vec3(look.x, 0, look.z).normalize();
+            Vec3 left = new Vec3(forward.z, 0, -forward.x);
+            Vec3 dir = tap == 1 ? forward.scale(-1) : tap == 2 ? left : tap == 3 ? left.scale(-1) : forward;
+            setState(p, 0);
+            p.setDeltaMovement(dir.x * 1.1, Math.max(p.getDeltaMovement().y, 0.1), dir.z * 1.1);
+            dirX = dir.x;
+            dirZ = dir.z;
             speed = 0.7;
             momentum = true;
+            ClientPacketDistributor.sendToServer(new MovePayload(3));
             return;
         }
 
