@@ -6,7 +6,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
+import net.neoforged.neoforge.client.event.RegisterHudLayersEvent;
 import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
 import java.util.List;
 import net.minecraft.world.entity.Pose;
@@ -43,7 +43,7 @@ public class GzClient {
                 e.register(ItemsPayload.TYPE, (payload, context) -> items = payload.counts()));
 
         // панель артефактов вверху экрана
-        modBus.addListener((RegisterGuiLayersEvent e) -> e.registerAboveAll(
+        modBus.addListener((RegisterHudLayersEvent e) -> e.registerAboveAll(
                 Identifier.fromNamespaceAndPath("gz", "artifacts"), (graphics, delta) -> {
             Minecraft mc = Minecraft.getInstance();
             if (mc.player == null) return;
