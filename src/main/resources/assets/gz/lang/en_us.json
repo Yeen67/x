@@ -38,5 +38,20 @@
   "item.gz.swift_sandals.desc": "+10% speed (max 10)",
   "item.gz.lucky_coin.desc": "Caches fall more often: -8% timer",
   "item.gz.hunter_seal.desc": "+25% damage to wounded enemies",
-  "block.gz.meteor_cache": "Meteor Cache"
+  "block.gz.meteor_cache": "Meteor Cache",
+  "item.gz.firework_pod": "Festive Battery",
+  "item.gz.firework_pod.desc": "Now and then fires a rocket at a random enemy",
+  "item.gz.night_fang": "Night Fang",
+  "item.gz.night_fang.desc": "Kills heal half a heart more",
+  "item.gz.life_vial": "Life Vial",
+  "item.gz.life_vial.desc": "10% chance to heal 4 hearts on kill",
+  "item.gz.blood_ward": "Crimson Ward",
+  "item.gz.blood_ward.desc": "Overheal becomes absorption",
+  "item.gz.magnet_stone": "Magnet Stone",
+  "item.gz.magnet_stone.desc": "Pulls items from afar",
+  "item.gz.quick_hourglass": "Quick Hourglass",
+  "item.gz.quick_hourglass.desc": "Rockets fire more often",
+  "item.gz.oak_shield_charm": "Oak Ward",
+  "item.gz.oak_shield_charm.desc": "-8% damage taken",
+  "block.gz.blood_shrine": "Blood Shrine"
 }

@@ -6,6 +6,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
@@ -18,12 +20,13 @@ import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 
 final class GzHud {
     // идёт забег, секунды, этап, до тайника, до босса, комбо, остаток комбо
-    static List<Integer> state = List.of(0, 0, 1, 0, 0, 0, 0);
+    static List<Integer> state = List.of(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0);
 
     static void register(IEventBus modBus) {
         modBus.addListener((RegisterHudLayersEvent e) -> e.registerAboveAll(
                 Identifier.fromNamespaceAndPath("gz", "hud"), GzHud::draw));
         NeoForge.EVENT_BUS.addListener(GzHud::inventory);
+        NeoForge.EVENT_BUS.addListener(GzHud::click);
         NeoForge.EVENT_BUS.addListener((ItemTooltipEvent e) -> {
             Item item = e.getItemStack().getItem();
             if (Gz.index(item) >= 0) e.getToolTip().add(description(item));
@@ -109,7 +112,57 @@ final class GzHud {
         g.text(mc.font, "Этап " + state.get(2), x, y + 20, 0xFFFFFFFF);
         g.text(mc.font, "Тайник: " + clock(state.get(3)), x, y + 31, 0xFFCC99FF);
         g.text(mc.font, state.get(4) < 0 ? "БОСС ЗДЕСЬ!" : "Босс: " + clock(state.get(4)), x, y + 42, 0xFFFF6666);
+        events(g);
         combo(g);
+    }
+
+    private static void events(GuiGraphicsExtractor g) {
+        int type = state.get(7);
+        if (type == 0) return;
+        Minecraft mc = Minecraft.getInstance();
+        String[] names = {"", "Алтарь крови", "Удержи круг", "Золотой беглец", "Охота"};
+        String text = names[type] + "  " + clock(state.get(8));
+        if (type == 2) text += "  " + state.get(9) * 100 / Math.max(state.get(10), 1) + "%";
+        if (type == 4) text += "  " + state.get(9) + "/" + state.get(10);
+        if (type <= 2) {
+            double dx = state.get(11) + 0.5 - mc.player.getX();
+            double dz = state.get(12) + 0.5 - mc.player.getZ();
+            double turn = Math.toDegrees(Math.atan2(-dx, dz)) - mc.player.getYRot();
+            turn = ((turn % 360) + 540) % 360 - 180;
+            String way = Math.abs(turn) < 30 ? "впереди" : Math.abs(turn) > 150 ? "сзади"
+                    : turn > 0 ? "справа" : "слева";
+            text += "  -  " + (int) Math.hypot(dx, dz) + " м, " + way;
+        }
+        g.fill(3, 67, 9 + mc.font.width(text), 81, 0x90000000);
+        g.text(mc.font, text, 6, 70, 0xFF66FFCC);
+    }
+
+    private static boolean overGrinder(double x, double y) {
+        Minecraft mc = Minecraft.getInstance();
+        int left = mc.getWindow().getGuiScaledWidth() / 2 + 94;
+        int top = mc.getWindow().getGuiScaledHeight() / 2 - 30;
+        return x >= left && x < left + 78 && y >= top && y < top + 54;
+    }
+
+    private static void grinder(GuiGraphicsExtractor g) {
+        Minecraft mc = Minecraft.getInstance();
+        int x = g.guiWidth() / 2 + 94;
+        int y = g.guiHeight() / 2 - 30;
+        g.fill(x, y, x + 78, y + 54, 0xE0301808);
+        g.text(mc.font, "ГРИНДЕР", x + 6, y + 5, 0xFFFFAA33);
+        g.text(mc.font, state.get(13) + " / " + state.get(14), x + 6, y + 18, 0xFFFFFFFF);
+        g.fill(x + 6, y + 30, x + 72, y + 34, 0xFF333333);
+        g.fill(x + 6, y + 30, x + 6 + Math.min(66, state.get(13) * 66 / Math.max(state.get(14), 1)), y + 34, 0xFFFFAA33);
+        g.text(mc.font, state.get(15) > 0 ? "Забрать: " + state.get(15) : "Кинь сюда", x + 6, y + 40,
+                state.get(15) > 0 ? 0xFF55FF55 : 0xFFAAAAAA);
+    }
+
+    private static void click(ScreenEvent.MouseButtonPressed.Pre event) {
+        if (!(event.getScreen() instanceof InventoryScreen)) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (!overGrinder(mc.mouseHandler.getScaledXPos(mc.getWindow()), mc.mouseHandler.getScaledYPos(mc.getWindow()))) return;
+        ClientPacketDistributor.sendToServer(new MovePayload(20));
+        event.setCanceled(true);
     }
 
     private static void combo(GuiGraphicsExtractor g) {
@@ -140,6 +193,7 @@ final class GzHud {
         Minecraft mc = Minecraft.getInstance();
         int mouseX = (int) mc.mouseHandler.getScaledXPos(mc.getWindow());
         int mouseY = (int) mc.mouseHandler.getScaledYPos(mc.getWindow());
+        if (event.getScreen() instanceof InventoryScreen) grinder(g);
         int hovered = icons(g, mouseX, mouseY);
         if (hovered < 0) return;
         Font font = Minecraft.getInstance().font;

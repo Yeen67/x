@@ -38,5 +38,20 @@
   "item.gz.swift_sandals.desc": "+10% к скорости бега (до 10 штук)",
   "item.gz.lucky_coin.desc": "Тайники падают чаще: -8% к таймеру",
   "item.gz.hunter_seal.desc": "+25% урона по раненым (меньше 30% здоровья)",
-  "block.gz.meteor_cache": "Метеоритный тайник"
+  "block.gz.meteor_cache": "Метеоритный тайник",
+  "item.gz.firework_pod": "Праздничная батарея",
+  "item.gz.firework_pod.desc": "Изредка стреляет фейерверком в случайного врага",
+  "item.gz.night_fang": "Ночной клык",
+  "item.gz.night_fang.desc": "Убийство лечит ещё на полсердца",
+  "item.gz.life_vial": "Склянка жизни",
+  "item.gz.life_vial.desc": "10% шанс вылечить 4 сердца за убийство",
+  "item.gz.blood_ward": "Алый оберег",
+  "item.gz.blood_ward.desc": "Лишнее лечение становится золотыми сердцами",
+  "item.gz.magnet_stone": "Камень-магнит",
+  "item.gz.magnet_stone.desc": "Притягивает предметы издалека",
+  "item.gz.quick_hourglass": "Песочные часы",
+  "item.gz.quick_hourglass.desc": "Фейерверки стреляют чаще",
+  "item.gz.oak_shield_charm": "Дубовый щиток",
+  "item.gz.oak_shield_charm.desc": "-8% получаемого урона",
+  "block.gz.blood_shrine": "Алтарь крови"
 }
