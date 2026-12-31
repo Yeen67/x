@@ -1,0 +1,15 @@
+{
+  "item.gz.wind_bee": "Wind Bee",
+  "item.gz.storm_battery": "Storm Battery",
+  "item.gz.leech_charm": "Leech Charm",
+  "item.gz.spring_boots": "Spring Boots",
+  "item.gz.second_candle": "Second Candle",
+  "item.gz.grease_soles": "Grease Soles",
+  "item.gz.rocket_heel": "Rocket Heel",
+  "item.gz.ram_pads": "Ram Pads",
+  "item.gz.meteor_anchor": "Meteor Anchor",
+  "item.gz.comet_scarf": "Comet Scarf",
+  "itemGroup.gz": "Storm Run",
+  "key.gz.slide": "Slide / Slam",
+  "key.gz.dash": "Dash"
+}

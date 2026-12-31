@@ -3,5 +3,13 @@
   "item.gz.storm_battery": "Грозовая батарейка",
   "item.gz.leech_charm": "Пиявочный амулет",
   "item.gz.spring_boots": "Пружинные ботинки",
-  "item.gz.second_candle": "Вторая свеча"
+  "item.gz.second_candle": "Вторая свеча",
+  "item.gz.grease_soles": "Смазанные подошвы",
+  "item.gz.rocket_heel": "Реактивный каблук",
+  "item.gz.ram_pads": "Таранные щитки",
+  "item.gz.meteor_anchor": "Метеорный якорь",
+  "item.gz.comet_scarf": "Шарф кометы",
+  "itemGroup.gz": "Грозовой забег",
+  "key.gz.slide": "Подкат / удар вниз",
+  "key.gz.dash": "Рывок"
 }

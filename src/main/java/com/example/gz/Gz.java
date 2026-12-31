@@ -1,6 +1,14 @@
 package com.example.gz;
 
 import net.minecraft.commands.Commands;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -17,8 +25,11 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
 
 @Mod("gz")
 public class Gz {
@@ -29,6 +40,29 @@ public class Gz {
     static final DeferredItem<Item> BOOTS = ITEMS.registerSimpleItem("spring_boots");
     static final DeferredItem<Item> CANDLE = ITEMS.registerSimpleItem("second_candle");
 
+    static final DeferredItem<Item> SOLES = ITEMS.registerSimpleItem("grease_soles");
+    static final DeferredItem<Item> HEEL = ITEMS.registerSimpleItem("rocket_heel");
+    static final DeferredItem<Item> RAM = ITEMS.registerSimpleItem("ram_pads");
+    static final DeferredItem<Item> ANCHOR = ITEMS.registerSimpleItem("meteor_anchor");
+    static final DeferredItem<Item> SCARF = ITEMS.registerSimpleItem("comet_scarf");
+
+    static final DeferredRegister<CreativeModeTab> TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, "gz");
+
+    static {
+        TABS.register("main", () -> CreativeModeTab.builder()
+                .title(Component.translatable("itemGroup.gz"))
+                .icon(() -> new ItemStack(BATTERY.get()))
+                .displayItems((params, out) -> ITEMS.getEntries().forEach(i -> out.accept(i.get())))
+                .build());
+    }
+
+    private static class Style {
+        int combo, timer, slideTicks;
+        int move; // 0 ничего, 1 подкат, 2 удар вниз
+    }
+
+    private final Map<UUID, Style> styles = new HashMap<>();
+
     static final String BOSS = "Хранитель грозы";
     static final String ELITE = "Элита";
 
@@ -37,11 +71,15 @@ public class Gz {
 
     public Gz(IEventBus modBus) {
         ITEMS.register(modBus);
+        TABS.register(modBus);
+        modBus.addListener((RegisterPayloadHandlersEvent e) -> e.registrar("1")
+                .playToServer(MovePayload.TYPE, MovePayload.CODEC, this::move));
+        NeoForge.EVENT_BUS.addListener(this::boost);
         NeoForge.EVENT_BUS.addListener(this::commands);
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(this::death);
         NeoForge.EVENT_BUS.addListener(this::damage);
-        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> { running = false; bossAlive = false; });
+        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> { running = false; bossAlive = false; styles.clear(); });
     }
 
     private static void run(MinecraftServer server, String command) {
@@ -81,6 +119,10 @@ public class Gz {
                 float r = p.getRandom().nextFloat();
                 String id = r < 0.3f ? "wind_bee" : r < 0.6f ? "spring_boots"
                         : r < 0.75f ? "storm_battery" : r < 0.9f ? "leech_charm" : "second_candle";
+                if (p.getRandom().nextFloat() < 0.4f) {
+                    String[] moves = {"grease_soles", "rocket_heel", "ram_pads", "meteor_anchor", "comet_scarf"};
+                    id = moves[p.getRandom().nextInt(moves.length)];
+                }
                 run(s, "give " + p.getScoreboardName() + " gz:" + id);
                 say(s, p.getScoreboardName() + " открыл сундук. Общее золото: " + gold);
                 return 1;
@@ -132,6 +174,8 @@ public class Gz {
             }
         }
 
+        for (ServerPlayer p : players) styleTick(s, p);
+
         if (!running || players.isEmpty()) return;
         ticks++;
         if (ticks % 600 != 0) return; // волна каждые 30 секунд
@@ -171,6 +215,7 @@ public class Gz {
         if (!(event.getSource().getEntity() instanceof ServerPlayer p)) return;
         if (!(event.getEntity() instanceof Enemy)) return;
 
+        addCombo(p, 1);
         int leech = count(p, LEECH.get());
         if (leech > 0) p.heal(0.5f * leech);
 
@@ -205,6 +250,11 @@ public class Gz {
             return;
         }
 
+        if (event.getEntity() instanceof Enemy && event.getSource().getEntity() instanceof ServerPlayer killer) {
+            addCombo(killer, 3);
+            // добивание вплотную лечит
+            if (killer.distanceToSqr(event.getEntity()) < 16) killer.heal(2);
+        }
         if (!running || !(event.getEntity() instanceof Enemy)) return;
         MinecraftServer s = event.getEntity().level().getServer();
         String name = event.getEntity().getName().getString();
@@ -215,6 +265,78 @@ public class Gz {
             say(s, "Босс побеждён! Этап " + stage + ". Золото: " + gold);
         } else {
             gold += name.equals(ELITE) ? 15 : 5;
+        }
+    }
+
+    private Style style(ServerPlayer p) {
+        return styles.computeIfAbsent(p.getUUID(), k -> new Style());
+    }
+
+    private void addCombo(ServerPlayer p, int points) {
+        Style st = style(p);
+        st.combo += points;
+        st.timer = 100; // 5 секунд
+        show(p.level().getServer(), p, st);
+    }
+
+    private static String rank(int combo) {
+        if (combo >= 50) return "БУРЯ";
+        if (combo >= 30) return "Гроза";
+        if (combo >= 18) return "Шквал";
+        if (combo >= 8) return "Задор";
+        return "Разогрев";
+    }
+
+    private static void show(MinecraftServer s, ServerPlayer p, Style st) {
+        int bonus = Math.min(st.combo, 50);
+        run(s, "title " + p.getScoreboardName() + " actionbar {text:\"КОМБО x" + st.combo + "  "
+                + rank(st.combo) + "  +" + bonus + "% урона\",color:\"gold\",bold:true}");
+    }
+
+    // урон растёт от комбо и в прыжке
+    private void boost(LivingDamageEvent.Pre event) {
+        if (!(event.getSource().getEntity() instanceof ServerPlayer p)) return;
+        if (!(event.getEntity() instanceof Enemy)) return;
+        float multiplier = 1 + Math.min(style(p).combo, 50) * 0.01f;
+        if (!p.onGround()) multiplier += 0.25f;
+        event.setNewDamage(event.getNewDamage() * multiplier);
+    }
+
+    private void move(MovePayload payload, IPayloadContext context) {
+        if (!(context.player() instanceof ServerPlayer p)) return;
+        Style st = style(p);
+        st.move = Math.max(0, Math.min(payload.state(), 2));
+        st.slideTicks = 0;
+        p.setForcedPose(st.move == 1 ? Pose.SWIMMING : null);
+    }
+
+    private void styleTick(MinecraftServer s, ServerPlayer p) {
+        Style st = style(p);
+        if (st.timer > 0 && --st.timer == 0) st.combo = 0;
+
+        if (st.move == 1) {
+            // тараны: раз в полсекунды бьют тех, в кого врезался
+            int pads = count(p, RAM.get());
+            if (pads > 0 && st.slideTicks++ % 10 == 0) hitAround(p, 1.5, 3f * pads);
+        } else if (st.move == 2) {
+            p.resetFallDistance();
+            if (p.onGround()) {
+                int anchors = count(p, ANCHOR.get());
+                hitAround(p, 3.5 + anchors, 6f + 4f * anchors);
+                run(s, "execute at " + p.getScoreboardName() + " run particle minecraft:explosion ~ ~0.2 ~ 1.5 0 1.5 0 12");
+                st.move = 0;
+            }
+        }
+    }
+
+    private void hitAround(ServerPlayer p, double radius, float damage) {
+        ServerLevel level = p.level();
+        for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, p.getBoundingBox().inflate(radius),
+                t -> t instanceof Enemy && t.isAlive())) {
+            if (e.hurtServer(level, level.damageSources().generic(), damage)) {
+                e.push(0, 0.45, 0);
+                addCombo(p, e.isAlive() ? 1 : 3);
+            }
         }
     }
 }
