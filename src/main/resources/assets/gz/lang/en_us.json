@@ -53,5 +53,6 @@
   "item.gz.quick_hourglass.desc": "Rockets fire more often",
   "item.gz.oak_shield_charm": "Oak Ward",
   "item.gz.oak_shield_charm.desc": "-8% damage taken",
-  "block.gz.blood_shrine": "Blood Shrine"
+  "block.gz.blood_shrine": "Blood Shrine",
+  "key.gz.ability": "Class ability"
 }

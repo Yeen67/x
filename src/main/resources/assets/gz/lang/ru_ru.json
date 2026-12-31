@@ -53,5 +53,6 @@
   "item.gz.quick_hourglass.desc": "Фейерверки стреляют чаще",
   "item.gz.oak_shield_charm": "Дубовый щиток",
   "item.gz.oak_shield_charm.desc": "-8% получаемого урона",
-  "block.gz.blood_shrine": "Алтарь крови"
+  "block.gz.blood_shrine": "Алтарь крови",
+  "key.gz.ability": "Умение персонажа"
 }

@@ -21,18 +21,22 @@ import net.neoforged.neoforge.common.NeoForge;
 public class GzClient {
     private static final KeyMapping SLIDE =
             new KeyMapping("key.gz.slide", InputConstants.KEY_C, KeyMapping.Category.MOVEMENT);
+    private static final KeyMapping ABILITY =
+            new KeyMapping("key.gz.ability", InputConstants.KEY_R, KeyMapping.Category.MOVEMENT);
     private static final KeyMapping DASH =
             new KeyMapping("key.gz.dash", InputConstants.KEY_V, KeyMapping.Category.MOVEMENT);
 
     private int state; // 0 ничего, 1 подкат, 2 удар вниз
     private double speed, dirX, dirZ, lastY;
     private boolean momentum, wasSlide;
-    private int charges = 2, recharge;
+    static int charges = 2, maxCharges = 2;
+    private int recharge;
 
     public GzClient(IEventBus modBus) {
         modBus.addListener((RegisterKeyMappingsEvent e) -> {
             e.register(SLIDE);
             e.register(DASH);
+            e.register(ABILITY);
         });
         NeoForge.EVENT_BUS.addListener(this::tick);
 
@@ -40,40 +44,17 @@ public class GzClient {
             e.register(ItemsPayload.TYPE, (payload, context) -> items = payload.counts());
             e.register(StatePayload.TYPE, (payload, context) -> GzHud.state = payload.counts());
             e.register(ChoicePayload.TYPE, (payload, context) ->
-                    Minecraft.getInstance().gui.setScreen(new ChoiceScreen(payload.counts())));
+                    Minecraft.getInstance().gui.setScreen(
+                    payload.counts().isEmpty() ? new ClassScreen() : new ChoiceScreen(payload.counts())));
         });
 
         GzHud.register(modBus);
     }
 
     static List<Integer> items = List.of();
-    private final boolean[] held = new boolean[4];
-    private final int[] tapped = {-100, -100, -100, -100};
-    private int age;
-
     private static int count(LocalPlayer p, Item item) {
         int id = Gz.index(item);
         return id >= 0 && id < items.size() ? items.get(id) : 0;
-    }
-
-    // какая клавиша движения нажата дважды подряд: вперёд, назад, влево, вправо
-    private int doubleTap(Minecraft mc) {
-        KeyMapping[] keys = {mc.options.keyUp, mc.options.keyDown, mc.options.keyLeft, mc.options.keyRight};
-        int result = -1;
-        age++;
-        for (int i = 0; i < 4; i++) {
-            boolean down = keys[i].isDown();
-            if (down && !held[i]) {
-                if (age - tapped[i] <= 6) {
-                    result = i;
-                    tapped[i] = -100;
-                } else {
-                    tapped[i] = age;
-                }
-            }
-            held[i] = down;
-        }
-        return result;
     }
 
     private void setState(LocalPlayer p, int next) {
@@ -104,20 +85,24 @@ public class GzClient {
         wasSlide = down;
 
         // рывок
-        int max = 2 + count(p, Gz.SCARF.get());
+        int max = 2 + count(p, Gz.SCARF.get()) + (GzHud.state.get(16) == 1 ? 1 : 0);
+        maxCharges = max;
+        while (ABILITY.consumeClick()) ClientPacketDistributor.sendToServer(new MovePayload(40));
         if (charges < max && ++recharge >= 40) {
             charges++;
             recharge = 0;
         }
-        int tap = doubleTap(mc);
         boolean dashKey = false;
         while (DASH.consumeClick()) dashKey = true;
-        if ((dashKey || tap >= 0) && charges > 0) {
+        if (dashKey && charges > 0) {
             charges--;
             Vec3 look = p.getLookAngle();
             Vec3 forward = new Vec3(look.x, 0, look.z).normalize();
             Vec3 left = new Vec3(forward.z, 0, -forward.x);
-            Vec3 dir = tap == 1 ? forward.scale(-1) : tap == 2 ? left : tap == 3 ? left.scale(-1) : forward;
+            int ahead = (mc.options.keyUp.isDown() ? 1 : 0) - (mc.options.keyDown.isDown() ? 1 : 0);
+            int side = (mc.options.keyLeft.isDown() ? 1 : 0) - (mc.options.keyRight.isDown() ? 1 : 0);
+            Vec3 wish = forward.scale(ahead).add(left.scale(side));
+            Vec3 dir = wish.lengthSqr() < 0.01 ? forward : wish.normalize();
             setState(p, 0);
             p.setDeltaMovement(dir.x * 1.1, Math.max(p.getDeltaMovement().y, 0.1), dir.z * 1.1);
             dirX = dir.x;

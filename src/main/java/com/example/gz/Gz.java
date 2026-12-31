@@ -1,6 +1,11 @@
 package com.example.gz;
 
 import net.minecraft.commands.Commands;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.util.Unit;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.item.Items;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -198,7 +203,7 @@ public class Gz {
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(this::death);
         NeoForge.EVENT_BUS.addListener(this::damage);
-        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> { running = false; bossAlive = false; styles.clear(); owned.clear(); pending.clear(); meteors.clear(); caches.clear(); opened.clear(); offers.clear(); due.clear(); grinder.clear(); rockets.clear(); event = 0; });
+        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> { running = false; bossAlive = false; styles.clear(); owned.clear(); pending.clear(); meteors.clear(); caches.clear(); opened.clear(); offers.clear(); due.clear(); grinder.clear(); rockets.clear(); classes.clear(); cooldowns.clear(); reflected.clear(); choosing = false; event = 0; });
     }
 
     private static void run(MinecraftServer server, String command) {
@@ -215,17 +220,7 @@ public class Gz {
     private void commands(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("zabeg")
             .then(Commands.literal("start").executes(c -> {
-                MinecraftServer s = c.getSource().getServer();
-                run(s, "kill @e[tag=gz_mob]");
-                running = true; bossAlive = false; owned.clear(); pending.clear(); ticks = 0; stage = 1;
-                clearCaches(s);
-                endEvent();
-                offers.clear(); due.clear(); grinder.clear(); rockets.clear();
-                run(s, "gamerule natural_health_regeneration false");
-                nextEvent = 1200;
-                nextChest = 300;
-                nextBoss = 3000 + s.overworld().getRandom().nextInt(1800);
-                say(s, "Начали! Следи за таймерами: с неба падают тайники и приходят боссы.");
+                openClassMenu(c.getSource().getServer());
                 return 1;
             }))
             .then(Commands.literal("stop").executes(c -> {
@@ -249,6 +244,166 @@ public class Gz {
             })));
     }
 
+    private static final String[] CLASSES = {"Рубака", "Стрелок", "Грозовед", "Страж"};
+    private static final String MARK = " ⚡";
+    private final Map<UUID, Integer> classes = new HashMap<>();
+    private final Map<UUID, Integer> cooldowns = new HashMap<>();
+    private final java.util.Set<UUID> reflected = new java.util.HashSet<>();
+    private boolean choosing;
+
+    private void openClassMenu(MinecraftServer s) {
+        if (running) stop(s, "Прошлый забег завершён");
+        choosing = true;
+        classes.clear();
+        cooldowns.clear();
+        for (ServerPlayer p : s.getPlayerList().getPlayers()) {
+            PacketDistributor.sendToPlayer(p, new ChoicePayload(List.of()));
+        }
+        say(s, "Выберите персонажа. Забег начнётся, когда выберут все.");
+    }
+
+    private void chooseClass(ServerPlayer p, int id) {
+        if (!choosing || id < 0 || id >= CLASSES.length) return;
+        classes.put(p.getUUID(), id);
+        MinecraftServer s = p.level().getServer();
+        say(s, p.getScoreboardName() + ": " + CLASSES[id]);
+        if (s.getPlayerList().getPlayers().stream().allMatch(o -> classes.containsKey(o.getUUID()))) {
+            choosing = false;
+            beginRun(s);
+            for (ServerPlayer o : s.getPlayerList().getPlayers()) {
+                giveKit(o, classes.get(o.getUUID()));
+                applyStats(o);
+                o.setHealth(o.getMaxHealth());
+            }
+        }
+    }
+
+    private void beginRun(MinecraftServer s) {
+                MinecraftServer s = c.getSource().getServer();
+                run(s, "kill @e[tag=gz_mob]");
+                running = true; bossAlive = false; owned.clear(); pending.clear(); ticks = 0; stage = 1;
+                clearCaches(s);
+                endEvent();
+                offers.clear(); due.clear(); grinder.clear(); rockets.clear();
+                run(s, "gamerule natural_health_regeneration false");
+                nextEvent = 1200;
+                nextChest = 300;
+                nextBoss = 3000 + s.overworld().getRandom().nextInt(1800);
+                say(s, "Начали! Следи за таймерами: с неба падают тайники и приходят боссы.");
+                }
+
+    private static ItemStack gear(Item item, String name) {
+        ItemStack stack = new ItemStack(item);
+        stack.set(DataComponents.CUSTOM_NAME, Component.literal(name + MARK));
+        stack.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
+        return stack;
+    }
+
+    private static void wear(ServerPlayer p, EquipmentSlot slot, ItemStack stack) {
+        ItemStack old = p.getItemBySlot(slot).copy();
+        p.setItemSlot(slot, stack);
+        if (!old.isEmpty() && !p.getInventory().add(old)) p.drop(old, false);
+    }
+
+    private static void give(ServerPlayer p, ItemStack stack) {
+        if (!p.getInventory().add(stack)) p.drop(stack, false);
+    }
+
+    private void giveKit(ServerPlayer p, int id) {
+        removeKit(p);
+        if (id == 0) {
+            give(p, gear(Items.IRON_AXE, "Тесак рубаки"));
+            wear(p, EquipmentSlot.CHEST, gear(Items.CHAINMAIL_CHESTPLATE, "Кольчуга рубаки"));
+        } else if (id == 1) {
+            give(p, gear(Items.BOW, "Лук стрелка"));
+            give(p, gear(Items.STONE_SWORD, "Нож стрелка"));
+            give(p, new ItemStack(Items.ARROW, 32));
+            wear(p, EquipmentSlot.FEET, gear(Items.LEATHER_BOOTS, "Сапоги стрелка"));
+        } else if (id == 2) {
+            give(p, gear(Items.BLAZE_ROD, "Жезл грозоведа"));
+            give(p, gear(Items.STONE_SWORD, "Клинок грозоведа"));
+            wear(p, EquipmentSlot.HEAD, gear(Items.GOLDEN_HELMET, "Венец грозоведа"));
+        } else {
+            give(p, gear(Items.STONE_AXE, "Молот стража"));
+            wear(p, EquipmentSlot.OFFHAND, gear(Items.SHIELD, "Щит стража"));
+            wear(p, EquipmentSlot.CHEST, gear(Items.IRON_CHESTPLATE, "Латы стража"));
+            wear(p, EquipmentSlot.LEGS, gear(Items.IRON_LEGGINGS, "Поножи стража"));
+        }
+    }
+
+    private static void removeKit(ServerPlayer p) {
+        for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
+            ItemStack stack = p.getInventory().getItem(i);
+            var name = stack.get(DataComponents.CUSTOM_NAME);
+            if (name != null && name.getString().endsWith(MARK)) p.getInventory().setItem(i, ItemStack.EMPTY);
+        }
+        for (EquipmentSlot slot : EquipmentSlot.values()) {
+            var name = p.getItemBySlot(slot).get(DataComponents.CUSTOM_NAME);
+            if (name != null && name.getString().endsWith(MARK)) p.setItemSlot(slot, ItemStack.EMPTY);
+        }
+    }
+
+    private int classOf(ServerPlayer p) {
+        return running ? classes.getOrDefault(p.getUUID(), -1) : -1;
+    }
+
+    // умение персонажа на клавише R
+    private void ability(ServerPlayer p) {
+        int id = classOf(p);
+        if (id < 0 || cooldowns.getOrDefault(p.getUUID(), 0) > 0) return;
+        ServerLevel level = p.level();
+        List<LivingEntity> near = new ArrayList<>(level.getEntitiesOfClass(LivingEntity.class,
+                p.getBoundingBox().inflate(id == 0 ? 4 : 20), e -> e instanceof Enemy && e.isAlive()));
+        near.sort(java.util.Comparator.comparingDouble(e -> e.distanceToSqr(p)));
+        String here = "execute at " + p.getScoreboardName() + " run ";
+        if (id == 0) { // вихрь с вампиризмом
+            for (LivingEntity e : near) {
+                e.hurtServer(level, level.damageSources().generic(), 12 + 4 * stage);
+                e.push(0, 0.5, 0);
+                p.heal(2);
+                addCombo(p, 2);
+            }
+            run(level.getServer(), here + "particle minecraft:sweep_attack ~ ~1 ~ 2 0.3 2 0 30");
+        } else if (id == 1) { // залп
+            for (int i = 0; i < 5 && !near.isEmpty(); i++) {
+                rockets.add(new Rocket(p, near.get(i % near.size()), 8 + 3 * stage));
+            }
+        } else if (id == 2) { // гроза
+            for (int i = 0; i < Math.min(6, near.size()); i++) {
+                LivingEntity e = near.get(i);
+                run(level.getServer(), "execute at " + e.getStringUUID() + " run summon minecraft:lightning_bolt");
+                e.hurtServer(level, level.damageSources().generic(), 14 + 4 * stage);
+                addCombo(p, 2);
+            }
+        } else { // оплот: щит, толчок и долгое отражение
+            for (LivingEntity e : near) {
+                if (e.distanceToSqr(p) < 36) e.push((e.getX() - p.getX()) * 0.4, 0.6, (e.getZ() - p.getZ()) * 0.4);
+            }
+            style(p).dodge = 60;
+            run(level.getServer(), "effect give " + p.getScoreboardName() + " minecraft:absorption 10 2 true");
+            run(level.getServer(), here + "particle minecraft:end_rod ~ ~1 ~ 1 1 1 0.1 60");
+        }
+        cooldowns.put(p.getUUID(), id == 3 ? 240 : 180);
+    }
+
+    // во время рывка снаряды летят обратно и бьют в несколько раз сильнее
+    private void reflect(ServerPlayer p) {
+        for (Projectile shot : p.level().getEntitiesOfClass(Projectile.class, p.getBoundingBox().inflate(3.5),
+                e -> e.isAlive() && e.getOwner() != p && !reflected.contains(e.getUUID()))) {
+            var owner = shot.getOwner();
+            var direction = owner != null
+                    ? owner.getEyePosition().subtract(shot.position()).normalize()
+                    : shot.getDeltaMovement().scale(-1).normalize();
+            shot.setOwner(p);
+            shot.setDeltaMovement(direction.scale(2.2));
+            shot.needsSync = true;
+            reflected.add(shot.getUUID());
+            addCombo(p, 3);
+            run(p.level().getServer(), "execute at " + p.getScoreboardName()
+                    + " run playsound minecraft:item.shield.block player @a ~ ~ ~ 1 1.6");
+        }
+    }
+
     private void spawnBoss(MinecraftServer s, ServerPlayer p) {
         bossAlive = true;
         int players = s.getPlayerList().getPlayers().size();
@@ -260,6 +415,9 @@ public class Gz {
         running = false; bossAlive = false;
         pending.clear();
         rockets.clear();
+        choosing = false;
+        classes.clear();
+        for (ServerPlayer p : s.getPlayerList().getPlayers()) removeKit(p);
         endEvent();
         clearCaches(s);
         run(s, "gamerule natural_health_regeneration true");
@@ -399,6 +557,8 @@ public class Gz {
         stat(p, Attributes.JUMP_STRENGTH, "boots", 0.20 * Math.min(count(p, BOOTS.get()), 5), percent);
         stat(p, Attributes.MOVEMENT_SPEED, "sandals", 0.10 * Math.min(count(p, SANDALS.get()), 10), percent);
         stat(p, Attributes.MAX_ABSORPTION, "ward", 4 * count(p, WARD.get()), AttributeModifier.Operation.ADD_VALUE);
+        stat(p, Attributes.MAX_HEALTH, "class", classOf(p) == 0 ? 6 : classOf(p) == 3 ? 10 : 0,
+                AttributeModifier.Operation.ADD_VALUE);
         stat(p, Attributes.MAX_HEALTH, "heart", 4 * count(p, HEART.get()), AttributeModifier.Operation.ADD_VALUE);
     }
 
@@ -434,7 +594,7 @@ public class Gz {
         int leech = count(p, LEECH.get());
         if (leech > 0) p.heal(0.5f * leech);
 
-        int battery = count(p, BATTERY.get());
+        int battery = count(p, BATTERY.get()) + (classOf(p) == 2 ? 2 : 0);
         if (battery > 0 && p.getRandom().nextFloat() < Math.min(0.1f * battery, 0.6f)) {
             MinecraftServer s = p.level().getServer();
             String at = "execute at " + event.getEntity().getStringUUID() + " ";
@@ -512,7 +672,8 @@ public class Gz {
         PacketDistributor.sendToPlayer(p, new StatePayload(List.of(running ? 1 : 0, ticks / 20, stage,
                 Math.max(nextChest, 0) / 20, bossAlive ? -1 : Math.max(nextBoss, 0) / 20, st.combo, st.timer,
                 event, eventTime / 20, eventProgress, eventGoal, eventPos.getX(), eventPos.getZ(),
-                grind(p)[0], grind(p)[1], due.getOrDefault(p.getUUID(), 0))));
+                grind(p)[0], grind(p)[1], due.getOrDefault(p.getUUID(), 0),
+                classOf(p), (cooldowns.getOrDefault(p.getUUID(), 0) + 19) / 20)));
     }
 
     // урон растёт от комбо и в прыжке
@@ -524,6 +685,11 @@ public class Gz {
         if (target.getHealth() < target.getMaxHealth() * 0.3f) multiplier += 0.25f * count(p, SEAL.get());
         if (p.getRandom().nextFloat() < 0.1f * count(p, EYE.get())) multiplier *= 2;
         if (!p.onGround()) multiplier += 0.25f;
+        int id = classOf(p);
+        var direct = event.getSource().getDirectEntity();
+        if (id == 0 && direct == p) multiplier += 0.3f;
+        if (id == 1 && direct instanceof Projectile) multiplier += 0.6f;
+        if (direct != null && reflected.contains(direct.getUUID())) multiplier *= 4;
         event.setNewDamage(event.getNewDamage() * multiplier);
     }
 
@@ -531,12 +697,21 @@ public class Gz {
         if (event.getEntity() instanceof ServerPlayer p) {
             int count = count(p, SHIELD.get());
             if (count > 0) event.setNewDamage(event.getNewDamage() * (float) Math.pow(0.92, count));
+            if (classOf(p) == 3) event.setNewDamage(event.getNewDamage() * 0.75f);
         }
     }
 
     private void move(MovePayload payload, IPayloadContext context) {
         if (!(context.player() instanceof ServerPlayer p)) return;
         Style st = style(p);
+        if (payload.state() == 40) {
+            ability(p);
+            return;
+        }
+        if (payload.state() >= 30) {
+            chooseClass(p, payload.state() - 30);
+            return;
+        }
         if (payload.state() == 20) {
             grindCarried(p);
             return;
@@ -560,7 +735,14 @@ public class Gz {
     private void styleTick(MinecraftServer s, ServerPlayer p) {
         Style st = style(p);
         if (st.timer > 0 && --st.timer == 0) st.combo = 0;
-        if (st.dodge > 0) st.dodge--;
+        if (st.dodge > 0) {
+            st.dodge--;
+            reflect(p);
+        }
+        cooldowns.computeIfPresent(p.getUUID(), (k, v) -> v > 0 ? v - 1 : 0);
+        if (classOf(p) == 1 && p.tickCount % 40 == 0 && !p.getInventory().hasAnyMatching(x -> x.is(Items.ARROW))) {
+            give(p, new ItemStack(Items.ARROW, 32));
+        }
         if (st.dodgeCooldown > 0) st.dodgeCooldown--;
 
         if (st.move == 1) {

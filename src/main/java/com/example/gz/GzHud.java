@@ -20,7 +20,7 @@ import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 
 final class GzHud {
     // идёт забег, секунды, этап, до тайника, до босса, комбо, остаток комбо
-    static List<Integer> state = List.of(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0);
+    static List<Integer> state = List.of(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0, -1, 0);
 
     static void register(IEventBus modBus) {
         modBus.addListener((RegisterHudLayersEvent e) -> e.registerAboveAll(
@@ -89,6 +89,7 @@ final class GzHud {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
         icons(g, -1, -1);
+        dashes(g);
         if (state.get(0) == 0) {
             combo(g);
             return;
@@ -114,6 +115,20 @@ final class GzHud {
         g.text(mc.font, state.get(4) < 0 ? "БОСС ЗДЕСЬ!" : "Босс: " + clock(state.get(4)), x, y + 42, 0xFFFF6666);
         events(g);
         combo(g);
+    }
+
+    private static void dashes(GuiGraphicsExtractor g) {
+        Minecraft mc = Minecraft.getInstance();
+        int x = g.guiWidth() / 2 + 98;
+        int y = g.guiHeight() - 20;
+        g.text(mc.font, "Рывки", x, y - 2, 0xFFFFFFFF);
+        for (int i = 0; i < GzClient.maxCharges; i++) {
+            g.fill(x + i * 12, y + 9, x + i * 12 + 10, y + 15, i < GzClient.charges ? 0xFF33DDFF : 0xFF333333);
+        }
+        if (state.get(16) >= 0) {
+            String text = state.get(17) > 0 ? "R: умение " + state.get(17) + " с" : "R: умение готово";
+            g.text(mc.font, text, x, y - 14, state.get(17) > 0 ? 0xFFAAAAAA : 0xFF55FF55);
+        }
     }
 
     private static void events(GuiGraphicsExtractor g) {
