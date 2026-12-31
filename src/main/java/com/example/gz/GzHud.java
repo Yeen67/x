@@ -137,7 +137,10 @@ final class GzHud {
     private static void inventory(ScreenEvent.Render.Post event) {
         if (!(event.getScreen() instanceof AbstractContainerScreen<?>)) return;
         GuiGraphicsExtractor g = event.getGuiGraphics();
-        int hovered = icons(g, event.getMouseX(), event.getMouseY());
+        Minecraft mc = Minecraft.getInstance();
+        int mouseX = (int) mc.mouseHandler.getScaledXPos(mc.getWindow());
+        int mouseY = (int) mc.mouseHandler.getScaledYPos(mc.getWindow());
+        int hovered = icons(g, mouseX, mouseY);
         if (hovered < 0) return;
         Font font = Minecraft.getInstance().font;
         Item item = Gz.ARTIFACTS.get(hovered).get();
@@ -145,8 +148,8 @@ final class GzHud {
         List<String> lines = wrap(font, description(item).getString(), 150);
         int width = font.width(name);
         for (String line : lines) width = Math.max(width, font.width(line));
-        int x = Math.min(event.getMouseX() + 10, g.guiWidth() - width - 8);
-        int y = event.getMouseY() + 10;
+        int x = Math.min(mouseX + 10, g.guiWidth() - width - 8);
+        int y = mouseY + 10;
         g.nextStratum();
         g.fill(x - 4, y - 4, x + width + 4, y + 14 + lines.size() * 10, 0xF0100018);
         g.text(font, name, x, y, 0xFFFFDD55);

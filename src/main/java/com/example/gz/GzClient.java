@@ -40,7 +40,7 @@ public class GzClient {
             e.register(ItemsPayload.TYPE, (payload, context) -> items = payload.counts());
             e.register(StatePayload.TYPE, (payload, context) -> GzHud.state = payload.counts());
             e.register(ChoicePayload.TYPE, (payload, context) ->
-                    Minecraft.getInstance().setScreen(new ChoiceScreen(payload.counts())));
+                    Minecraft.getInstance().gui.setScreen(new ChoiceScreen(payload.counts())));
         });
 
         GzHud.register(modBus);
