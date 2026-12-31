@@ -279,7 +279,6 @@ public class Gz {
     }
 
     private void beginRun(MinecraftServer s) {
-                MinecraftServer s = c.getSource().getServer();
                 run(s, "kill @e[tag=gz_mob]");
                 running = true; bossAlive = false; owned.clear(); pending.clear(); ticks = 0; stage = 1;
                 clearCaches(s);
@@ -292,6 +291,10 @@ public class Gz {
                 say(s, "Начали! Следи за таймерами: с неба падают тайники и приходят боссы.");
                 }
 
+    private static void dropAt(ServerPlayer p, ItemStack stack) {
+        p.level().addFreshEntity(new ItemEntity(p.level(), p.getX(), p.getY() + 0.5, p.getZ(), stack));
+    }
+
     private static ItemStack gear(Item item, String name) {
         ItemStack stack = new ItemStack(item);
         stack.set(DataComponents.CUSTOM_NAME, Component.literal(name + MARK));
@@ -302,11 +305,11 @@ public class Gz {
     private static void wear(ServerPlayer p, EquipmentSlot slot, ItemStack stack) {
         ItemStack old = p.getItemBySlot(slot).copy();
         p.setItemSlot(slot, stack);
-        if (!old.isEmpty() && !p.getInventory().add(old)) p.drop(old, false);
+        if (!old.isEmpty() && !p.getInventory().add(old)) dropAt(p, old);
     }
 
     private static void give(ServerPlayer p, ItemStack stack) {
-        if (!p.getInventory().add(stack)) p.drop(stack, false);
+        if (!p.getInventory().add(stack)) dropAt(p, stack);
     }
 
     private void giveKit(ServerPlayer p, int id) {
