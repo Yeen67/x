@@ -1,6 +1,13 @@
 package com.example.gz;
 
 import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.AABB;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.registries.DeferredBlock;
 import net.minecraft.core.Holder;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.ai.attributes.Attribute;
@@ -81,6 +88,27 @@ public class Gz {
 
     private record Pending(int time, UUID player, String type, boolean elite, double x, double z, int hp) {}
 
+    static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks("gz");
+    static final DeferredBlock<Block> CACHE = BLOCKS.registerSimpleBlock("meteor_cache",
+            props -> props.strength(-1, 3600000).lightLevel(state -> 12).noOcclusion());
+
+    private final Map<BlockPos, int[]> caches = new HashMap<>();
+    private final Map<UUID, BlockPos> opened = new HashMap<>();
+    private final List<Meteor> meteors = new ArrayList<>();
+    private int nextChest, nextBoss;
+
+    private static class Meteor {
+        final BlockPos target;
+        final ServerLevel level;
+        final String tag = "gz_meteor_" + UUID.randomUUID().toString().substring(0, 8);
+        double height = 45;
+
+        Meteor(ServerLevel level, BlockPos target) {
+            this.level = level;
+            this.target = target;
+        }
+    }
+
     static final DeferredRegister<CreativeModeTab> TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, "gz");
 
     static {
@@ -102,15 +130,20 @@ public class Gz {
     static final String ELITE = "Элита";
 
     private boolean running, bossAlive;
-    private int ticks, stage, gold;
+    private int ticks, stage;
 
     public Gz(IEventBus modBus) {
         ITEMS.register(modBus);
         TABS.register(modBus);
+        BLOCKS.register(modBus);
+        NeoForge.EVENT_BUS.addListener(this::openCache);
+        NeoForge.EVENT_BUS.addListener((ServerStoppingEvent e) -> clearCaches(e.getServer()));
         modBus.addListener((RegisterPayloadHandlersEvent e) -> {
             var registrar = e.registrar("2");
             registrar.playToServer(MovePayload.TYPE, MovePayload.CODEC, this::move);
             registrar.playToClient(ItemsPayload.TYPE, ItemsPayload.CODEC);
+            registrar.playToClient(StatePayload.TYPE, StatePayload.CODEC);
+            registrar.playToClient(ChoicePayload.TYPE, ChoicePayload.CODEC);
         });
         NeoForge.EVENT_BUS.addListener(this::dodge);
         NeoForge.EVENT_BUS.addListener(this::boost);
@@ -118,7 +151,7 @@ public class Gz {
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(this::death);
         NeoForge.EVENT_BUS.addListener(this::damage);
-        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> { running = false; bossAlive = false; styles.clear(); owned.clear(); pending.clear(); });
+        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> { running = false; bossAlive = false; styles.clear(); owned.clear(); pending.clear(); meteors.clear(); caches.clear(); opened.clear(); });
     }
 
     private static void run(MinecraftServer server, String command) {
@@ -137,8 +170,11 @@ public class Gz {
             .then(Commands.literal("start").executes(c -> {
                 MinecraftServer s = c.getSource().getServer();
                 run(s, "kill @e[tag=gz_mob]");
-                running = true; bossAlive = false; owned.clear(); pending.clear(); ticks = 0; stage = 1; gold = 0;
-                say(s, "Начали! Этап 1. /zabeg chest - сундук, /zabeg boss - босс");
+                running = true; bossAlive = false; owned.clear(); pending.clear(); ticks = 0; stage = 1;
+                clearCaches(s);
+                nextChest = 300;
+                nextBoss = 3000 + s.overworld().getRandom().nextInt(1800);
+                say(s, "Начали! Следи за таймерами: с неба падают тайники и приходят боссы.");
                 return 1;
             }))
             .then(Commands.literal("stop").executes(c -> {
@@ -146,41 +182,28 @@ public class Gz {
                 return 1;
             }))
             .then(Commands.literal("chest").executes(c -> {
-                ServerPlayer p = c.getSource().getPlayerOrException();
-                MinecraftServer s = c.getSource().getServer();
-                int price = 25 * stage;
-                if (!running || gold < price) {
-                    say(s, "Нужен активный забег и " + price + " золота. Сейчас: " + gold);
-                    return 0;
-                }
-                gold -= price;
-                String[] common = {"wind_bee", "spring_boots", "sharp_flint", "iron_heart",
-                        "swift_sandals", "grease_soles", "lucky_coin"};
-                String[] uncommon = {"storm_battery", "leech_charm", "hawk_eye", "thorn_vine",
-                        "rocket_heel", "ram_pads", "comet_scarf"};
-                String[] legendary = {"second_candle", "blast_powder", "hunter_seal", "meteor_anchor"};
-                float r = p.getRandom().nextFloat();
-                String[] pool = r < 0.6f ? common : r < 0.9f ? uncommon : legendary;
-                String id = pool[p.getRandom().nextInt(pool.length)];
-                run(s, "give " + p.getScoreboardName() + " gz:" + id);
-                say(s, p.getScoreboardName() + " открыл сундук. Общее золото: " + gold);
+                if (!running) return 0;
+                dropNear(c.getSource().getPlayerOrException());
                 return 1;
             }))
             .then(Commands.literal("boss").executes(c -> {
-                ServerPlayer p = c.getSource().getPlayerOrException();
-                MinecraftServer s = c.getSource().getServer();
                 if (!running || bossAlive) return 0;
-                bossAlive = true;
-                int players = s.getPlayerList().getPlayers().size();
-                spawn(s, p, "vindicator", BOSS, 8, 0, 10 + 10 * stage * players);
-                say(s, "Появился " + BOSS + "!");
+                spawnBoss(c.getSource().getServer(), c.getSource().getPlayerOrException());
                 return 1;
             })));
+    }
+
+    private void spawnBoss(MinecraftServer s, ServerPlayer p) {
+        bossAlive = true;
+        int players = s.getPlayerList().getPlayers().size();
+        spawn(s, p, "vindicator", BOSS, 8, 0, 10 + 10 * stage * players);
+        say(s, "Появился " + BOSS + "!");
     }
 
     private void stop(MinecraftServer s, String text) {
         running = false; bossAlive = false;
         pending.clear();
+        clearCaches(s);
         run(s, "kill @e[tag=gz_mob]");
         say(s, text);
     }
@@ -210,7 +233,7 @@ public class Gz {
         int minutes = ticks / 1200;
         int alive = p.level().getEntitiesOfClass(LivingEntity.class, p.getBoundingBox().inflate(48),
                 e -> e instanceof Enemy && e.isAlive()).size();
-        int amount = Math.min(Math.min(3 + 2 * stage + minutes, 14), 32 - alive);
+        int amount = Math.min(Math.min(3 + 2 * stage + ticks / 3000 * 2 + minutes / 2, 16), 36 - alive);
         if (amount <= 0) return;
 
         List<String> types = new ArrayList<>(List.of("husk", "husk", "spider"));
@@ -226,7 +249,7 @@ public class Gz {
             double x = p.getX() + Math.cos(angle) * distance;
             double z = p.getZ() + Math.sin(angle) * distance;
             boolean elite = p.getRandom().nextFloat() < Math.min(0.05f + 0.01f * minutes, 0.3f);
-            int hp = (stage - 1) * 2 + minutes / 2 + (elite ? 5 : 0);
+            int hp = (stage - 1) * 2 + ticks / 3000 * 2 + (elite ? 5 : 0);
             pending.add(new Pending(ticks + 30, p.getUUID(), types.get(p.getRandom().nextInt(types.size())),
                     elite, x, z, hp));
             run(s, String.format(Locale.ROOT,
@@ -248,7 +271,9 @@ public class Gz {
                 sync(p);
             }
             styleTick(s, p);
+            if (s.getTickCount() % 5 == 0) sendState(p);
         }
+        meteorTick();
 
         if (!running || players.isEmpty()) return;
         ticks++;
@@ -261,6 +286,18 @@ public class Gz {
             if (p == null) continue;
             summon(s, p, m.type(), m.elite() ? ELITE : null,
                     String.format(Locale.ROOT, "positioned %.1f ~ %.1f", m.x(), m.z()), m.hp());
+        }
+
+        if (--nextChest <= 0) {
+            ServerPlayer target = players.get(s.overworld().getRandom().nextInt(players.size()));
+            dropNear(target);
+            int base = 900 + target.getRandom().nextInt(900);
+            nextChest = (int) (base * (1 - 0.08 * Math.min(count(target, COIN.get()), 8)));
+        }
+        if (!bossAlive && --nextBoss <= 0) {
+            ServerPlayer target = players.get(s.overworld().getRandom().nextInt(players.size()));
+            spawnBoss(s, target);
+            nextBoss = 2400 + target.getRandom().nextInt(2400);
         }
 
         // первая волна через 5 секунд, дальше каждые 15
@@ -386,14 +423,10 @@ public class Gz {
         if (bossAlive && name.equals(BOSS)) {
             bossAlive = false;
             stage++;
-            gold += 50;
-            say(s, "Босс побеждён! Этап " + stage + ". Золото: " + gold);
-        } else {
-            int reward = name.equals(ELITE) ? 15 : 5;
-            if (event.getSource().getEntity() instanceof ServerPlayer killer) {
-                reward = (int) Math.round(reward * (1 + 0.2 * count(killer, COIN.get())));
+            say(s, "Босс побеждён! Этап " + stage + ". Из него вылетает тайник!");
+            if (event.getEntity().level() instanceof ServerLevel level) {
+                drop(level, event.getEntity().blockPosition().getX(), event.getEntity().blockPosition().getZ());
             }
-            gold += reward;
         }
     }
 
@@ -405,21 +438,13 @@ public class Gz {
         Style st = style(p);
         st.combo += points;
         st.timer = 100; // 5 секунд
-        show(p.level().getServer(), p, st);
+        sendState(p);
     }
 
-    private static String rank(int combo) {
-        if (combo >= 50) return "БУРЯ";
-        if (combo >= 30) return "Гроза";
-        if (combo >= 18) return "Шквал";
-        if (combo >= 8) return "Задор";
-        return "Разогрев";
-    }
-
-    private static void show(MinecraftServer s, ServerPlayer p, Style st) {
-        int bonus = Math.min(st.combo, 50);
-        run(s, "title " + p.getScoreboardName() + " actionbar {text:\"КОМБО x" + st.combo + "  "
-                + rank(st.combo) + "  +" + bonus + "% урона\",color:\"gold\",bold:true}");
+    private void sendState(ServerPlayer p) {
+        Style st = style(p);
+        PacketDistributor.sendToPlayer(p, new StatePayload(List.of(running ? 1 : 0, ticks / 20, stage,
+                Math.max(nextChest, 0) / 20, bossAlive ? -1 : Math.max(nextBoss, 0) / 20, st.combo, st.timer)));
     }
 
     // урон растёт от комбо и в прыжке
@@ -437,6 +462,10 @@ public class Gz {
     private void move(MovePayload payload, IPayloadContext context) {
         if (!(context.player() instanceof ServerPlayer p)) return;
         Style st = style(p);
+        if (payload.state() >= 10) {
+            pick(p, payload.state() - 10);
+            return;
+        }
         if (payload.state() == 3) {
             if (st.dodgeCooldown == 0) {
                 st.dodge = 10;
@@ -479,5 +508,112 @@ public class Gz {
                 addCombo(p, e.isAlive() ? 1 : 3);
             }
         }
+    }
+
+    private void dropNear(ServerPlayer p) {
+        double angle = p.getRandom().nextFloat() * Math.PI * 2;
+        double distance = 6 + p.getRandom().nextFloat() * 10;
+        drop(p.level(), (int) Math.floor(p.getX() + Math.cos(angle) * distance),
+                (int) Math.floor(p.getZ() + Math.sin(angle) * distance));
+        say(p.level().getServer(), "С неба падает тайник!");
+    }
+
+    private void drop(ServerLevel level, int x, int z) {
+        int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+        Meteor m = new Meteor(level, new BlockPos(x, y, z));
+        meteors.add(m);
+        at(level, x + 0.0, y + m.height, z + 0.0, "summon minecraft:block_display ~ ~ ~ {Tags:[\"" + m.tag
+                + "\"],teleport_duration:1,block_state:{Name:\"gz:meteor_cache\"}}");
+    }
+
+    private void at(ServerLevel level, double x, double y, double z, String command) {
+        run(level.getServer(), String.format(Locale.ROOT, "execute in %s positioned %.2f %.2f %.2f run ",
+                level.dimension().identifier(), x, y, z) + command);
+    }
+
+    private void meteorTick() {
+        for (Iterator<Meteor> it = meteors.iterator(); it.hasNext(); ) {
+            Meteor m = it.next();
+            m.height -= 1.1;
+            BlockPos t = m.target;
+            if (m.height > 0) {
+                at(m.level, t.getX(), t.getY() + m.height, t.getZ(), "tp @e[tag=" + m.tag + ",limit=1] ~ ~ ~");
+                at(m.level, t.getX() + 0.5, t.getY() + m.height + 1, t.getZ() + 0.5,
+                        "particle minecraft:flame ~ ~ ~ 0.3 0.5 0.3 0.02 25 force");
+                continue;
+            }
+            it.remove();
+            run(m.level.getServer(), "kill @e[tag=" + m.tag + "]");
+            impact(m.level, t);
+        }
+    }
+
+    private void impact(ServerLevel level, BlockPos t) {
+        at(level, t.getX() + 0.5, t.getY() + 0.5, t.getZ() + 0.5,
+                "particle minecraft:explosion ~ ~ ~ 2 0.3 2 0 20 force");
+        at(level, t.getX() + 0.5, t.getY(), t.getZ() + 0.5,
+                "playsound minecraft:entity.generic.explode master @a ~ ~ ~ 2 0.8");
+        AABB area = new AABB(t).inflate(7);
+        for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, area,
+                x -> x instanceof Enemy && x.isAlive())) {
+            double dx = e.getX() - (t.getX() + 0.5);
+            double dz = e.getZ() - (t.getZ() + 0.5);
+            double length = Math.max(Math.hypot(dx, dz), 0.5);
+            e.hurtServer(level, level.damageSources().generic(), 8);
+            e.push(dx / length * 1.6, 0.8, dz / length * 1.6);
+        }
+        level.setBlockAndUpdate(t, CACHE.get().defaultBlockState());
+        caches.put(t, roll(level));
+    }
+
+    // три разных артефакта: чаще обычные, реже редкие и легендарные
+    private int[] roll(ServerLevel level) {
+        List<Item> common = List.of(BEE.get(), BOOTS.get(), FLINT.get(), HEART.get(), SANDALS.get(), SOLES.get(), COIN.get());
+        List<Item> uncommon = List.of(BATTERY.get(), LEECH.get(), EYE.get(), THORNS.get(), HEEL.get(), RAM.get(), SCARF.get());
+        List<Item> legendary = List.of(CANDLE.get(), POWDER.get(), SEAL.get(), ANCHOR.get());
+        List<Integer> chosen = new ArrayList<>();
+        while (chosen.size() < 3) {
+            float r = level.getRandom().nextFloat();
+            List<Item> pool = r < 0.6f ? common : r < 0.9f ? uncommon : legendary;
+            int id = index(pool.get(level.getRandom().nextInt(pool.size())));
+            if (!chosen.contains(id)) chosen.add(id);
+        }
+        return new int[]{chosen.get(0), chosen.get(1), chosen.get(2)};
+    }
+
+    private void openCache(PlayerInteractEvent.RightClickBlock event) {
+        if (!(event.getEntity() instanceof ServerPlayer p)) return;
+        int[] offer = caches.get(event.getPos());
+        if (offer == null || !p.level().getBlockState(event.getPos()).is(CACHE.get())) return;
+        event.setCanceled(true);
+        opened.put(p.getUUID(), event.getPos().immutable());
+        PacketDistributor.sendToPlayer(p, new ChoicePayload(List.of(offer[0], offer[1], offer[2])));
+    }
+
+    private void pick(ServerPlayer p, int choice) {
+        BlockPos pos = opened.remove(p.getUUID());
+        if (pos == null || choice < 0 || choice > 2 || !p.blockPosition().closerThan(pos, 8)) return;
+        int[] offer = caches.remove(pos);
+        if (offer == null) return; // тайник уже забрал друг
+        int id = offer[choice];
+        owned.computeIfAbsent(p.getUUID(), k -> new int[ARTIFACTS.size()])[id]++;
+        applyStats(p);
+        sync(p);
+        p.sendSystemMessage(Component.literal("+ ").append(new ItemStack(ARTIFACTS.get(id).get()).getHoverName()));
+        p.level().removeBlock(pos, false);
+        at(p.level(), pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
+                "particle minecraft:totem_of_undying ~ ~ ~ 0.3 0.3 0.3 0.4 40");
+    }
+
+    private void clearCaches(MinecraftServer s) {
+        for (ServerLevel level : s.getAllLevels()) {
+            for (BlockPos pos : caches.keySet()) {
+                if (level.getBlockState(pos).is(CACHE.get())) level.removeBlock(pos, false);
+            }
+        }
+        for (Meteor m : meteors) run(s, "kill @e[tag=" + m.tag + "]");
+        caches.clear();
+        meteors.clear();
+        opened.clear();
     }
 }

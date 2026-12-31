@@ -1,0 +1,155 @@
+package com.example.gz;
+
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.client.event.RegisterHudLayersEvent;
+import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
+
+final class GzHud {
+    // идёт забег, секунды, этап, до тайника, до босса, комбо, остаток комбо
+    static List<Integer> state = List.of(0, 0, 1, 0, 0, 0, 0);
+
+    static void register(IEventBus modBus) {
+        modBus.addListener((RegisterHudLayersEvent e) -> e.registerAboveAll(
+                Identifier.fromNamespaceAndPath("gz", "hud"), GzHud::draw));
+        NeoForge.EVENT_BUS.addListener(GzHud::inventory);
+        NeoForge.EVENT_BUS.addListener((ItemTooltipEvent e) -> {
+            Item item = e.getItemStack().getItem();
+            if (Gz.index(item) >= 0) e.getToolTip().add(description(item));
+        });
+    }
+
+    static Component description(Item item) {
+        return Component.translatable(item.getDescriptionId() + ".desc");
+    }
+
+    static List<String> wrap(Font font, String text, int width) {
+        List<String> lines = new ArrayList<>();
+        String line = "";
+        for (String word : text.split(" ")) {
+            String next = line.isEmpty() ? word : line + " " + word;
+            if (font.width(next) > width && !line.isEmpty()) {
+                lines.add(line);
+                line = word;
+            } else {
+                line = next;
+            }
+        }
+        lines.add(line);
+        return lines;
+    }
+
+    private static void big(GuiGraphicsExtractor g, String text, int x, int y, float scale, int color) {
+        g.pose().pushMatrix();
+        g.pose().translate(x, y);
+        g.pose().scale(scale, scale);
+        g.text(Minecraft.getInstance().font, text, 0, 0, color);
+        g.pose().popMatrix();
+    }
+
+    private static String clock(int seconds) {
+        return String.format("%d:%02d", seconds / 60, seconds % 60);
+    }
+
+    // значки артефактов; возвращает номер того, что под курсором
+    private static int icons(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+        List<Integer> items = GzClient.items;
+        int shown = 0;
+        for (int count : items) if (count > 0) shown++;
+        int slot = 0;
+        int hovered = -1;
+        for (int i = 0; i < items.size(); i++) {
+            if (items.get(i) <= 0) continue;
+            int row = slot / 10;
+            int x = g.guiWidth() / 2 - Math.min(10, shown - row * 10) * 11 + (slot % 10) * 22;
+            int y = 4 + row * 20;
+            g.item(new ItemStack(Gz.ARTIFACTS.get(i).get()), x + 3, y);
+            if (items.get(i) > 1) g.text(Minecraft.getInstance().font, "x" + items.get(i), x + 11, y + 10, 0xFFFFFFFF);
+            if (mouseX >= x && mouseX < x + 22 && mouseY >= y && mouseY < y + 18) hovered = i;
+            slot++;
+        }
+        return hovered;
+    }
+
+    private static void draw(GuiGraphicsExtractor g) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) return;
+        icons(g, -1, -1);
+        if (state.get(0) == 0) {
+            combo(g);
+            return;
+        }
+
+        // шкала сложности и таймеры
+        String[] names = {"Легко", "Нормально", "Тяжело", "Кошмар", "Безумие", "ПРЕДЕЛ"};
+        int[] colors = {0xFF55DD55, 0xFFDDDD44, 0xFFFF9933, 0xFFFF4444, 0xFFCC44CC, 0xFF8844FF};
+        int seconds = state.get(1);
+        int level = Math.min(seconds / 150, names.length - 1);
+        int x = 6;
+        int y = 6;
+        g.fill(x - 3, y - 3, x + 113, y + 58, 0x90000000);
+        g.text(mc.font, names[level] + "  " + clock(seconds), x, y, colors[level]);
+        for (int i = 0; i < names.length; i++) {
+            int left = x + i * 18;
+            g.fill(left, y + 11, left + 17, y + 16, 0xFF333333);
+            int filled = Math.max(0, Math.min(17, (seconds - i * 150) * 17 / 150));
+            if (filled > 0) g.fill(left, y + 11, left + filled, y + 16, colors[i]);
+        }
+        g.text(mc.font, "Этап " + state.get(2), x, y + 20, 0xFFFFFFFF);
+        g.text(mc.font, "Тайник: " + clock(state.get(3)), x, y + 31, 0xFFCC99FF);
+        g.text(mc.font, state.get(4) < 0 ? "БОСС ЗДЕСЬ!" : "Босс: " + clock(state.get(4)), x, y + 42, 0xFFFF6666);
+        combo(g);
+    }
+
+    private static void combo(GuiGraphicsExtractor g) {
+        int combo = state.get(5);
+        if (combo <= 0) return;
+        Minecraft mc = Minecraft.getInstance();
+        int[] from = {0, 8, 18, 30, 50, 80};
+        String[] letters = {"D", "C", "B", "A", "S", "SS"};
+        String[] words = {"Разогрев", "Задор", "Шквал", "Гроза", "БУРЯ", "АПОКАЛИПСИС"};
+        int[] colors = {0xFFAAAAAA, 0xFF55AAFF, 0xFF55DD55, 0xFFFFCC33, 0xFFFF7722, 0xFFFF2244};
+        int rank = 0;
+        while (rank + 1 < from.length && combo >= from[rank + 1]) rank++;
+
+        int x = g.guiWidth() - 96;
+        int y = g.guiHeight() / 3;
+        g.fill(x - 6, y - 6, x + 92, y + 64, 0x70000000);
+        big(g, letters[rank], x, y, 4f, colors[rank]);
+        g.text(mc.font, words[rank], x, y + 36, colors[rank]);
+        g.text(mc.font, combo + " ударов  +" + Math.min(combo, 50) + "%", x, y + 46, 0xFFFFFFFF);
+        g.fill(x, y + 57, x + 84, y + 60, 0xFF333333);
+        g.fill(x, y + 57, x + Math.min(84, state.get(6) * 84 / 100), y + 60, colors[rank]);
+    }
+
+    // описания артефактов при открытом инвентаре
+    private static void inventory(ScreenEvent.Render.Post event) {
+        if (!(event.getScreen() instanceof AbstractContainerScreen<?>)) return;
+        GuiGraphicsExtractor g = event.getGuiGraphics();
+        int hovered = icons(g, event.getMouseX(), event.getMouseY());
+        if (hovered < 0) return;
+        Font font = Minecraft.getInstance().font;
+        Item item = Gz.ARTIFACTS.get(hovered).get();
+        String name = new ItemStack(item).getHoverName().getString();
+        List<String> lines = wrap(font, description(item).getString(), 150);
+        int width = font.width(name);
+        for (String line : lines) width = Math.max(width, font.width(line));
+        int x = Math.min(event.getMouseX() + 10, g.guiWidth() - width - 8);
+        int y = event.getMouseY() + 10;
+        g.nextStratum();
+        g.fill(x - 4, y - 4, x + width + 4, y + 14 + lines.size() * 10, 0xF0100018);
+        g.text(font, name, x, y, 0xFFFFDD55);
+        for (int i = 0; i < lines.size(); i++) g.text(font, lines.get(i), x, y + 12 + i * 10, 0xFFFFFFFF);
+    }
+}

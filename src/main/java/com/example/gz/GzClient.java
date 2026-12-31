@@ -4,9 +4,6 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.resources.Identifier;
-import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.client.event.RegisterHudLayersEvent;
 import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
 import java.util.List;
 import net.minecraft.world.entity.Pose;
@@ -39,32 +36,17 @@ public class GzClient {
         });
         NeoForge.EVENT_BUS.addListener(this::tick);
 
-        modBus.addListener((RegisterClientPayloadHandlersEvent e) ->
-                e.register(ItemsPayload.TYPE, (payload, context) -> items = payload.counts()));
+        modBus.addListener((RegisterClientPayloadHandlersEvent e) -> {
+            e.register(ItemsPayload.TYPE, (payload, context) -> items = payload.counts());
+            e.register(StatePayload.TYPE, (payload, context) -> GzHud.state = payload.counts());
+            e.register(ChoicePayload.TYPE, (payload, context) ->
+                    Minecraft.getInstance().setScreen(new ChoiceScreen(payload.counts())));
+        });
 
-        // панель артефактов вверху экрана
-        modBus.addListener((RegisterHudLayersEvent e) -> e.registerAboveAll(
-                Identifier.fromNamespaceAndPath("gz", "artifacts"), graphics -> {
-            Minecraft mc = Minecraft.getInstance();
-            if (mc.player == null) return;
-            int shown = 0;
-            for (int i = 0; i < items.size(); i++) if (items.get(i) > 0) shown++;
-            int perRow = 10;
-            int slot = 0;
-            for (int i = 0; i < items.size(); i++) {
-                if (items.get(i) <= 0) continue;
-                int row = slot / perRow;
-                int inRow = Math.min(perRow, shown - row * perRow);
-                int x = graphics.guiWidth() / 2 - inRow * 11 + (slot % perRow) * 22;
-                int y = 4 + row * 22;
-                graphics.item(new ItemStack(Gz.ARTIFACTS.get(i).get()), x + 3, y);
-                if (items.get(i) > 1) graphics.text(mc.font, "x" + items.get(i), x + 11, y + 11, 0xFFFFFFFF);
-                slot++;
-            }
-        }));
+        GzHud.register(modBus);
     }
 
-    private static List<Integer> items = List.of();
+    static List<Integer> items = List.of();
     private final boolean[] held = new boolean[4];
     private final int[] tapped = {-100, -100, -100, -100};
     private int age;
