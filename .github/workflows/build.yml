@@ -23,6 +23,14 @@ jobs:
 
       - name: Build with Gradle
         run: ./gradlew build
+      - name: Debug API
+        if: failure()
+        run: |
+          for c in net.neoforged.neoforge.client.event.ScreenEvent\$KeyPressed net.neoforged.neoforge.client.event.ScreenEvent\$KeyInput net.minecraft.client.input.KeyEvent net.minecraft.client.gui.screens.inventory.AbstractContainerScreen; do
+            for j in $(find ~/.gradle build -name '*.jar' 2>/dev/null); do
+              if unzip -l "$j" 2>/dev/null | grep -q "$(echo $c | tr . /).class"; then echo "== $c"; javap -p -cp "$j" "$c" | grep -iE 'class|key|slot|hover'; break; fi
+            done
+          done
       - name: Upload jar
         uses: actions/upload-artifact@v4
         with:
