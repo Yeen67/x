@@ -53,8 +53,11 @@ class UpgradeScreen extends Screen {
         int hero = Math.max(0, data.get(1));
         for (int i = 0; i < options(); i++) {
             int id = data.get(2 + i * 2);
-            String name = id == 7 ? CLASS_NAMES[hero] : NAMES[id];
-            String info = id == 7 ? CLASS_INFO[hero] : INFO[id];
+            boolean artifact = id >= 100;
+            var item = artifact ? Gz.ARTIFACTS.get(id - 100).get() : null;
+            String name = artifact ? new net.minecraft.world.item.ItemStack(item).getHoverName().getString()
+                    : id == 7 ? CLASS_NAMES[hero] : NAMES[id];
+            String info = artifact ? GzHud.description(item).getString() : id == 7 ? CLASS_INFO[hero] : INFO[id];
             int x = cardX(i);
             int y = height / 2 - 46;
             g.fill(x, y, x + 100, y + 82, 0xC0102818);
@@ -63,7 +66,7 @@ class UpgradeScreen extends Screen {
                 g.centeredText(font, text, x + 50, line, 0xFFFFDD55);
                 line += 10;
             }
-            g.centeredText(font, "ур. " + data.get(3 + i * 2) + "/5", x + 50, line + 2, 0xFFAAAAAA);
+            g.centeredText(font, artifact ? "есть: " + data.get(3 + i * 2) : "ур. " + data.get(3 + i * 2) + "/5", x + 50, line + 2, 0xFFAAAAAA);
             line += 16;
             for (String text : GzHud.wrap(font, info, 92)) {
                 g.centeredText(font, text, x + 50, line, 0xFFFFFFFF);
