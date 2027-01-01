@@ -31,7 +31,7 @@ class ClassScreen extends Screen {
             addRenderableWidget(Button.builder(Component.literal(Gz.Role.values()[i].title), b -> {
                 selected = id;
                 confirm.setMessage(label());
-            }).bounds(x, y + i * 22, 107, 20).build());
+            }).bounds(x, y + i * 19, 107, 18).build());
         }
         confirm = addRenderableWidget(Button.builder(label(), b -> {
             ClientPacketDistributor.sendToServer(new MovePayload(30 + selected));

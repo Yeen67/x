@@ -28,6 +28,10 @@ final class GzHud {
     static void register(IEventBus modBus) {
         modBus.addListener((RegisterGuiLayersEvent e) -> e.registerAboveAll(
                 Identifier.fromNamespaceAndPath("gz", "hud"), (graphics, delta) -> draw(graphics)));
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.RenderGuiLayerEvent.Pre event) -> {
+            if (state.get(0) == 1 && event.getName().equals(net.neoforged.neoforge.client.gui.VanillaGuiLayers.CROSSHAIR))
+                event.setCanceled(true);
+        });
         NeoForge.EVENT_BUS.addListener(GzHud::inventory);
         NeoForge.EVENT_BUS.addListener(GzHud::click);
         NeoForge.EVENT_BUS.addListener(GzHud::key);
@@ -102,7 +106,7 @@ final class GzHud {
         experience(g);
         quest(g);
         aegisLine(g);
-        RorCamera.crosshair(g);
+
         if (state.get(0) == 0) {
             combo(g);
             return;
@@ -280,9 +284,9 @@ final class GzHud {
         g.fill(x - 6, y - 6, x + 92, y + 64, 0x70000000);
         big(g, letters[rank], x, y, 4f, colors[rank]);
         g.text(mc.font, words[rank], x, y + 36, colors[rank]);
-        g.text(mc.font, combo + " ударов  +" + Math.min(combo, 100) * 3 + "%", x, y + 46, 0xFFFFFFFF);
+        g.text(mc.font, combo + " комбо  +" + Math.min(combo, 100) * 3 + "%", x, y + 46, 0xFFFFFFFF);
         g.fill(x, y + 57, x + 84, y + 60, 0xFF333333);
-        g.fill(x, y + 57, x + Math.min(84, state.get(6) * 84 / 100), y + 60, colors[rank]);
+        g.fill(x, y + 57, x + Math.min(84, state.get(6) * 84 / 70), y + 60, colors[rank]);
     }
 
     // описания артефактов при открытом инвентаре

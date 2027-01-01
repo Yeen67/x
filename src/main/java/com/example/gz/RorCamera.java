@@ -4,13 +4,14 @@ import java.lang.reflect.Method;
 import net.minecraft.client.Camera;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.CalculateDetachedCameraDistanceEvent;
 
-// камера из-за правого плеча на время забега; F5 переключает на вид от первого лица и обратно
+// камера над персонажем на время забега; F5 переключает на вид от первого лица и обратно
 final class RorCamera {
-    private static final float UP = 0.55f, RIGHT = 0.75f, BACK = 4.5f;
+    private static final float UP = 1.65f, BACK = 5.8f;
     private static boolean active;
     private static Method move;
 
@@ -27,31 +28,33 @@ final class RorCamera {
 
     static void offset(CalculateDetachedCameraDistanceEvent event) {
         if (!active || event.isCameraFlipped()) return;
-        event.setDistance(BACK);
+        var p = Minecraft.getInstance().player;
+        if (p == null) return;
+        Vec3 eye = p.getEyePosition();
+        Vec3 up = Vec3.directionFromRotation(p.getXRot() - 90, p.getYRot());
+        Vec3 back = p.getLookAngle().scale(-BACK);
+        float scale = 1f;
+        // Check the whole sight line and the vertical lift before vanilla's own zoom check.
+        for (Vec3 delta : new Vec3[]{up.scale(UP), up.scale(UP).add(back)}) {
+            for (double x : new double[]{-0.16, 0.16}) for (double z : new double[]{-0.16, 0.16}) {
+                Vec3 from = eye.add(x, 0, z);
+                var hit = p.level().clip(new ClipContext(from, from.add(delta),
+                        ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, p));
+                if (hit.getType() == HitResult.Type.BLOCK)
+                    scale = Math.min(scale, (float) Math.max(0, (hit.getLocation().distanceTo(from) - 0.25) / delta.length()));
+            }
+        }
+        event.setDistance(BACK * scale);
         try {
             if (move == null) {
                 move = Camera.class.getDeclaredMethod("move", float.class, float.class, float.class);
                 move.setAccessible(true);
             }
             // оси: вперёд, вверх, влево
-            move.invoke(event.getCamera(), 0f, UP, -RIGHT);
+            move.invoke(event.getCamera(), 0f, UP * scale, 0f);
         } catch (ReflectiveOperationException ignored) {
             // без смещения останется обычный вид сзади
         }
     }
 
-    // в виде от третьего лица игра не рисует прицел, рисуем свой там, куда смотрит персонаж
-    static void crosshair(GuiGraphicsExtractor g) {
-        Minecraft mc = Minecraft.getInstance();
-        CameraType type = mc.options.getCameraType();
-        if (!active || mc.player == null || type.isFirstPerson() || type.isMirrored()) return;
-        Vec3 eye = mc.player.getEyePosition();
-        double distance = mc.player.pick(32, 1, false).getLocation().distanceTo(eye);
-        int color = 0xFFFFFFFF;
-        double focal = g.guiHeight() / 2.0 / Math.tan(Math.toRadians(mc.options.fov().get()) / 2);
-        int x = g.guiWidth() / 2 - (int) (RIGHT / (BACK + distance) * focal);
-        int y = g.guiHeight() / 2 + (int) (UP / (BACK + distance) * focal);
-        g.fill(x - 5, y, x + 6, y + 1, color);
-        g.fill(x, y - 5, x + 1, y + 6, color);
-    }
 }

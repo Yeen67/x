@@ -1,4 +1,6 @@
 {
+  "item.gz.auto_bow": "Bow",
+  "item.gz.auto_bow.desc": "Fires at a random visible enemy within 24 blocks every 2s. Stacks up to 5x speed.",
   "item.gz.wind_bee": "Wind Bee",
   "item.gz.storm_battery": "Storm Battery",
   "item.gz.leech_charm": "Leech Charm",
