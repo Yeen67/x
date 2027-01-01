@@ -20,7 +20,7 @@ import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 
 final class GzHud {
     // идёт забег, секунды, этап, до тайника, до босса, комбо, остаток комбо
-    static List<Integer> state = List.of(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0, -1, 0, 0, 0, 10, 0);
+    static List<Integer> state = List.of(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0, -1, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0);
 
     static void register(IEventBus modBus) {
         modBus.addListener((RegisterHudLayersEvent e) -> e.registerAboveAll(
@@ -91,6 +91,7 @@ final class GzHud {
         icons(g, -1, -1);
         dashes(g);
         experience(g);
+        quest(g);
         if (state.get(0) == 0) {
             combo(g);
             return;
@@ -140,6 +141,27 @@ final class GzHud {
         g.text(mc.font, text, 6, y, state.get(21) > 0 ? 0xFF55FF55 : 0xFFFFFFFF);
         g.fill(6, y + 12, 106, y + 18, 0xFF222222);
         g.fill(6, y + 12, 6 + Math.min(100, state.get(19) * 100 / Math.max(state.get(20), 1)), y + 18, 0xFF22DD66);
+    }
+
+    private static void quest(GuiGraphicsExtractor g) {
+        int quest = state.get(22);
+        if (state.get(0) == 0 || quest == 0) return;
+        Minecraft mc = Minecraft.getInstance();
+        String[] names = {"", "Зарядить портал в ад", "Войти в портал", "Зарядить алтарь пепла", "Убить Владыку пепла"};
+        String text = "Задание: " + names[quest];
+        if (quest == 1 || quest == 3) text += "  " + state.get(23) + "/" + state.get(24) + " с";
+        boolean rightWorld = (quest >= 3) == mc.player.level().dimensionType().hasCeiling();
+        if (quest < 4 && rightWorld) {
+            double dx = state.get(25) - mc.player.getX();
+            double dz = state.get(26) - mc.player.getZ();
+            double turn = Math.toDegrees(Math.atan2(-dx, dz)) - mc.player.getYRot();
+            turn = ((turn % 360) + 540) % 360 - 180;
+            String way = Math.abs(turn) < 30 ? "впереди" : Math.abs(turn) > 150 ? "сзади"
+                    : turn > 0 ? "справа" : "слева";
+            text += "  -  " + (int) Math.hypot(dx, dz) + " м, " + way;
+        }
+        g.fill(3, 84, 9 + mc.font.width(text), 98, 0x90000000);
+        g.text(mc.font, text, 6, 87, 0xFFFF9944);
     }
 
     private static void events(GuiGraphicsExtractor g) {

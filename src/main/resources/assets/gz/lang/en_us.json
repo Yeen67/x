@@ -56,5 +56,7 @@
   "block.gz.blood_shrine": "Blood Shrine",
   "key.gz.ability": "Class ability",
   "item.gz.xp_emerald": "Experience Emerald",
-  "key.gz.upgrade": "Upgrades"
+  "key.gz.upgrade": "Upgrades",
+  "item.gz.serrated_edge": "Serrated Edge",
+  "item.gz.serrated_edge.desc": "15% bleed chance per stack on any hit"
 }

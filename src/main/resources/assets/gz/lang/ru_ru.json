@@ -56,5 +56,7 @@
   "block.gz.blood_shrine": "Алтарь крови",
   "key.gz.ability": "Умение персонажа",
   "item.gz.xp_emerald": "Изумруд опыта",
-  "key.gz.upgrade": "Прокачка"
+  "key.gz.upgrade": "Прокачка",
+  "item.gz.serrated_edge": "Зазубренное лезвие",
+  "item.gz.serrated_edge.desc": "15% шанс за штуку вызвать кровотечение любым ударом"
 }
