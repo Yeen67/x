@@ -429,8 +429,7 @@ public class Gz {
                 protected void tick(BlockState state, ServerLevel level, BlockPos pos, net.minecraft.util.RandomSource random) {
                     if (level.getBlockState(pos).is(this)) level.removeBlock(pos, false);
                 }
-            }, props -> props.strength(-1, 3600000).noLootTable().lightLevel(state -> 9)
-                    .pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK));
+            }, props -> props.strength(-1, 3600000).noLootTable().lightLevel(state -> 9));
     static final DeferredItem<Item> BRIDGE_ITEM = ITEMS.registerItem("infinite_block",
             props -> new net.minecraft.world.item.BlockItem(BRIDGE.get(), props.stacksTo(1)) {
                 @Override
