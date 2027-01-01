@@ -1,4 +1,62 @@
 {
-  "run_calm": {"sounds": [{"name": "gz:run_calm", "stream": true}]},
-  "run_battle": {"sounds": [{"name": "gz:run_battle", "stream": true}]}
+ "t1_0": {
+  "sounds": [
+   "gz:t1_0"
+  ]
+ },
+ "t1_1": {
+  "sounds": [
+   "gz:t1_1"
+  ]
+ },
+ "t1_2": {
+  "sounds": [
+   "gz:t1_2"
+  ]
+ },
+ "t1_3": {
+  "sounds": [
+   "gz:t1_3"
+  ]
+ },
+ "t2_0": {
+  "sounds": [
+   "gz:t2_0"
+  ]
+ },
+ "t2_1": {
+  "sounds": [
+   "gz:t2_1"
+  ]
+ },
+ "t2_2": {
+  "sounds": [
+   "gz:t2_2"
+  ]
+ },
+ "t2_3": {
+  "sounds": [
+   "gz:t2_3"
+  ]
+ },
+ "t3_0": {
+  "sounds": [
+   "gz:t3_0"
+  ]
+ },
+ "t3_1": {
+  "sounds": [
+   "gz:t3_1"
+  ]
+ },
+ "t3_2": {
+  "sounds": [
+   "gz:t3_2"
+  ]
+ },
+ "t3_3": {
+  "sounds": [
+   "gz:t3_3"
+  ]
+ }
 }

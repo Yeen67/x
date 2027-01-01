@@ -15,6 +15,7 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.RegisterHudLayersEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.minecraft.client.gui.components.Button;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.components.inventory.SlotWidget;
 import net.minecraft.world.inventory.Slot;
@@ -23,7 +24,7 @@ import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 
 final class GzHud {
     // идёт забег, секунды, этап, до тайника, до босса, комбо, остаток комбо
-    static final List<Integer> IDLE = List.of(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0, -1, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0);
+    static final List<Integer> IDLE = List.of(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0, -1, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, -1);
     static List<Integer> state = IDLE;
 
     static void register(IEventBus modBus) {
@@ -32,6 +33,7 @@ final class GzHud {
         NeoForge.EVENT_BUS.addListener(GzHud::inventory);
         NeoForge.EVENT_BUS.addListener(GzHud::click);
         NeoForge.EVENT_BUS.addListener(GzHud::key);
+        NeoForge.EVENT_BUS.addListener(GzHud::musicButtons);
         NeoForge.EVENT_BUS.addListener((ItemTooltipEvent e) -> {
             int value = Gz.value(e.getItemStack());
             if (value > 0) e.getToolTip().add(Component.literal("Гриндер: " + value + "  [R]"));
@@ -101,6 +103,8 @@ final class GzHud {
         dashes(g);
         experience(g);
         quest(g);
+        aegisLine(g);
+        RorCamera.crosshair(g);
         if (state.get(0) == 0) {
             combo(g);
             return;
@@ -156,11 +160,19 @@ final class GzHud {
         g.fill(6, y + 12, 6 + Math.min(100, state.get(19) * 100 / Math.max(state.get(20), 1)), y + 18, 0xFF22DD66);
     }
 
+    private static void aegisLine(GuiGraphicsExtractor g) {
+        int left = state.get(28);
+        if (left < 0) return;
+        String text = left == 0 ? "Эгида готова" : "Эгида: " + left + " с";
+        g.text(Minecraft.getInstance().font, text, g.guiWidth() / 2 + 96, g.guiHeight() - 34,
+                left == 0 ? 0xFFFFDD55 : 0xFF999999);
+    }
+
     private static void quest(GuiGraphicsExtractor g) {
         int quest = state.get(22);
         if (state.get(0) == 0 || quest == 0) return;
         Minecraft mc = Minecraft.getInstance();
-        String[] names = {"", "Зарядить портал в ад", "Войти в портал", "Зарядить алтарь пепла", "Убить Владыку пепла"};
+        String[] names = {"", "Зарядить портал в ад", "Войти в портал", "Зарядить алтарь пепла", "Убить Визера пепла"};
         String text = "Задание: " + names[quest];
         if (quest == 1 || quest == 3) {
             text += state.get(23) < 0 ? (quest == 1 ? "  (нажми на раму портала)" : "  (нажми на алтарь)")
@@ -219,6 +231,19 @@ final class GzHud {
         g.fill(x + 6, y + 30, x + 6 + Math.min(66, state.get(13) * 66 / Math.max(state.get(14), 1)), y + 34, 0xFFFFAA33);
         g.text(mc.font, state.get(15) > 0 ? "Забрать: " + state.get(15) : "R или сюда", x + 6, y + 40,
                 state.get(15) > 0 ? 0xFF55FF55 : 0xFFAAAAAA);
+    }
+
+    private static void musicButtons(ScreenEvent.Init.Post event) {
+        if (!(event.getScreen() instanceof InventoryScreen screen) || state.get(0) != 1) return;
+        int x = screen.width / 2 - 88, y = screen.height / 2 + 86;
+        event.addListener(Button.builder(Component.literal("Трек: " + Music.NAMES[Music.track]), button -> {
+            Music.next(Minecraft.getInstance());
+            button.setMessage(Component.literal("Трек: " + Music.NAMES[Music.track]));
+        }).bounds(x, y, 112, 20).build());
+        event.addListener(Button.builder(Component.literal(Music.paused ? "Играть" : "Пауза"), button -> {
+            Music.paused = !Music.paused;
+            button.setMessage(Component.literal(Music.paused ? "Играть" : "Пауза"));
+        }).bounds(x + 114, y, 62, 20).build());
     }
 
     // R над предметом в инвентаре отправляет его в гриндер

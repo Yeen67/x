@@ -137,7 +137,7 @@ public class Gz {
     private boolean victory;
     private static final String GUARD = "Страж врат";
     private boolean charging, guardAlive;
-    private static final String FINAL_BOSS = "Владыка пепла";
+    private static final String FINAL_BOSS = "Визер пепла";
     private int quest, questProgress, questGoal;
     private BlockPos questPos = BlockPos.ZERO;
 
@@ -216,6 +216,7 @@ public class Gz {
     private final List<Build> builds = new ArrayList<>();
     private final Map<Mob, Golem> golems = new HashMap<>();
     private final List<Shell> shells = new ArrayList<>();
+    private final Map<UUID, Integer> aegis = new HashMap<>();
     private final List<Lob> lobs = new ArrayList<>();
     private final Map<Mob, Integer> fuses = new HashMap<>();
 
@@ -268,7 +269,7 @@ public class Gz {
             at(lob.level, lob.to.x, lob.to.y, lob.to.z, "playsound minecraft:entity.turtle.egg_break hostile @a ~ ~ ~ 2 1");
             for (ServerPlayer p : lob.level.getServer().getPlayerList().getPlayers()) {
                 if (p.level() == lob.level && p.isAlive() && !inDome(p) && p.position().distanceTo(lob.to) < 1.8) {
-                    p.hurtServer(lob.level, lob.level.damageSources().magic(), 5);
+                    p.hurtServer(lob.level, lob.level.damageSources().explosion(null, null), 5);
                 }
             }
         }
@@ -302,7 +303,7 @@ public class Gz {
             for (ServerPlayer p : level.getServer().getPlayerList().getPlayers()) {
                 if (p.level() != level || !p.isAlive() || inDome(p) || p.distanceTo(pig) > 4.5) continue;
                 p.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 60, 0));
-                if (boom) p.hurtServer(level, level.damageSources().magic(), 5);
+                if (boom) p.hurtServer(level, level.damageSources().explosion(null, null), 5);
             }
             pig.discard();
         }
@@ -339,8 +340,15 @@ public class Gz {
     static final DeferredItem<Item> FRENZY = ITEMS.registerSimpleItem("frenzy_crown");
 
     static final DeferredRegister<SoundEvent> SOUNDS = DeferredRegister.create(Registries.SOUND_EVENT, "gz");
-    static final Supplier<SoundEvent> MUSIC_CALM = sound("run_calm");
-    static final Supplier<SoundEvent> MUSIC_BATTLE = sound("run_battle");
+    static final List<Supplier<SoundEvent>> MUSIC = music();
+
+    private static List<Supplier<SoundEvent>> music() {
+        List<Supplier<SoundEvent>> list = new ArrayList<>();
+        for (int track = 1; track <= 3; track++) {
+            for (int layer = 0; layer < 4; layer++) list.add(sound("t" + track + "_" + layer));
+        }
+        return list;
+    }
 
     private static Supplier<SoundEvent> sound(String name) {
         return SOUNDS.register(name, () -> SoundEvent.createVariableRangeEvent(Identifier.fromNamespaceAndPath("gz", name)));
@@ -348,11 +356,13 @@ public class Gz {
 
     static final DeferredItem<Item> SHOTGUN = ITEMS.registerSimpleItem("shotgun");
 
+    static final DeferredItem<Item> AEGIS = ITEMS.registerSimpleItem("aegis");
+
     static final List<DeferredItem<Item>> ARTIFACTS = List.of(BEE, BATTERY, LEECH, BOOTS, CANDLE,
             HEEL, ANCHOR, SCARF, FLINT, POWDER, THORNS, HEART, SANDALS, COIN, SEAL,
             ROCKETS, FANG, WARD, MAGNET, SHIELD, BLEED,
             ANVIL, HIVE, DRONE, WOLF, HORNS, AURA, LENS, CLOVER, SIGIL, FLYWHEEL, FEATHER, SPIT,
-            METRONOME, SNEAKERS, ECHO, FRENZY);
+            METRONOME, SNEAKERS, ECHO, FRENZY, AEGIS);
 
     static int index(Item item) {
         for (int i = 0; i < ARTIFACTS.size(); i++) {
@@ -455,6 +465,18 @@ public class Gz {
         SOUNDS.register(modBus);
         NeoForge.EVENT_BUS.addListener(this::openCache);
         NeoForge.EVENT_BUS.addListener(this::talk);
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.level.ExplosionEvent.Detonate e) -> {
+            if (!running) return;
+            // у алтаря арена не разрушается вовсе, порталы - нигде
+            e.getAffectedBlocks().removeIf(pos -> portalBlock(e.getLevel().getBlockState(pos))
+                    || quest == 4 && e.getLevel().dimensionType().hasCeiling() && pos.closerThan(questPos, 32));
+        });
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingDestroyBlockEvent e) -> {
+            if (running && (portalBlock(e.getState()) || e.getEntity() == keeper)) e.setCanceled(true);
+        });
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent e) -> {
+            if (running && e.getEntity() instanceof Mob mob && !mob.entityTags().contains("gz_pet")) e.setCanceled(true);
+        });
         NeoForge.EVENT_BUS.addListener((ServerStoppingEvent e) -> {
             if (running) run(e.getServer(), "gamerule natural_health_regeneration true");
             endEvent();
@@ -483,7 +505,7 @@ public class Gz {
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(this::death);
         NeoForge.EVENT_BUS.addListener(this::damage);
-        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> { running = false; bossAlive = false; styles.clear(); owned.clear(); pending.clear(); meteors.clear(); caches.clear(); opened.clear(); offers.clear(); due.clear(); grinder.clear(); rockets.clear(); classes.clear(); cooldowns.clear(); heroes.clear(); hits.clear(); bleeding.clear(); bees.clear(); drones.clear(); wolves.clear(); wolfDelay.clear(); anvils.clear(); stolen.clear(); chases.clear(); beaconLevels.clear(); builds.clear(); golems.clear(); shells.clear(); lobs.clear(); fuses.clear(); gunners.clear(); herder = null; fishes.clear(); safeFall.clear(); bars.clear(); keeper = null; quest = 0; reflected.clear(); choosing = false; event = 0; });
+        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> { running = false; bossAlive = false; styles.clear(); owned.clear(); pending.clear(); meteors.clear(); caches.clear(); opened.clear(); offers.clear(); due.clear(); grinder.clear(); rockets.clear(); classes.clear(); cooldowns.clear(); heroes.clear(); hits.clear(); bleeding.clear(); bees.clear(); drones.clear(); wolves.clear(); wolfDelay.clear(); anvils.clear(); stolen.clear(); chases.clear(); beaconLevels.clear(); builds.clear(); golems.clear(); shells.clear(); aegis.clear(); lobs.clear(); fuses.clear(); gunners.clear(); herder = null; fishes.clear(); safeFall.clear(); bars.clear(); keeper = null; quest = 0; reflected.clear(); choosing = false; event = 0; });
     }
 
     private static void run(MinecraftServer server, String command) {
@@ -1100,23 +1122,26 @@ public class Gz {
     private void spawnKeeper(ServerLevel level) {
         boolean guard = quest == 1;
         int players = level.getServer().getPlayerList().getPlayers().size();
-        Mob mob = create(level, guard ? "ravager" : "vindicator",
+        Mob mob = create(level, guard ? "ravager" : "wither",
                 questPos.getX() + 0.5, questPos.getY() + 0.1, questPos.getZ() + 7.5, "gz_mob");
         if (mob == null) return;
-        double health = (guard ? 250 : 400) * (1 + 0.6 * (players - 1));
+        double health = (guard ? 250 : 300) * (1 + 0.6 * (players - 1));
         mob.setCustomName(Component.literal(guard ? GUARD : FINAL_BOSS));
         mob.setCustomNameVisible(true);
         base(mob, Attributes.MAX_HEALTH, health);
         base(mob, Attributes.FOLLOW_RANGE, 64);
         mob.setHealth((float) health);
         mob.addEffect(new MobEffectInstance(MobEffects.GLOWING, MobEffectInstance.INFINITE_DURATION, 0));
-        if (!guard) equip(mob, EquipmentSlot.MAINHAND, Items.NETHERITE_AXE);
         keeper = mob;
     }
 
     private void keeperTick(MinecraftServer s, List<ServerPlayer> players) {
         boolean needed = quest == 1 && guardAlive || quest == 4;
         if (!needed || ticks % 20 != 0) return;
+        if (keeper != null && keeper.isAlive() && ticks % 40 == 0) { // визер не отвлекается на других мобов
+            players.stream().filter(p -> p.level() == keeper.level() && p.isAlive() && !p.isCreative() && !p.isSpectator())
+                    .min(java.util.Comparator.comparingDouble(keeper::distanceToSqr)).ifPresent(keeper::setTarget);
+        }
         ServerLevel level = quest == 1 ? s.overworld() : s.getLevel(Level.NETHER);
         // пока никого нет рядом, участок не загружен и проверять нечего
         if (players.stream().noneMatch(p -> p.level() == level && p.blockPosition().closerThan(questPos, 48))) return;
@@ -1541,9 +1566,10 @@ public class Gz {
         gunner.removeAllGoals(goal -> true);
         gunner.setCustomName(Component.literal("Разъярённый торговец"));
         gunner.setCustomNameVisible(true);
-        base(gunner, Attributes.MAX_HEALTH, 120 + 60 * stage);
-        base(gunner, Attributes.MOVEMENT_SPEED, 0.33);
-        gunner.setHealth(120 + 60 * stage);
+        base(gunner, Attributes.MAX_HEALTH, 350 + 150 * stage);
+        base(gunner, Attributes.MOVEMENT_SPEED, 0.5);
+        gunner.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, MobEffectInstance.INFINITE_DURATION, 1));
+        gunner.setHealth(350 + 150 * stage);
         equip(gunner, EquipmentSlot.MAINHAND, SHOTGUN.get());
         gunners.put(gunner, 60);
         say(level.getServer(), "Ограбление! Торговец достаёт дробовик");
@@ -1566,16 +1592,16 @@ public class Gz {
             gunner.getLookControl().setLookAt(target);
             double distance = gunner.distanceTo(target);
             if (ticks % 10 == 0) {
-                if (distance > 5) gunner.getNavigation().moveTo(target, 1.2);
+                if (distance > 5) gunner.getNavigation().moveTo(target, 1.4);
                 else gunner.getNavigation().stop();
             }
             int wait = Math.max(entry.getValue() - 1, 0);
             if (wait == 12 && distance < 14) { // щелчок затвора перед выстрелом
                 at(level, gunner.getX(), gunner.getY(), gunner.getZ(), "playsound minecraft:item.crossbow.loading_end hostile @a ~ ~ ~ 2 0.7");
             }
-            if (wait == 0 && distance < 12 && gunner.hasLineOfSight(target)) {
+            if (wait == 0 && distance < 16 && gunner.hasLineOfSight(target)) {
                 shoot(level, gunner, target, distance);
-                wait = 55;
+                wait = 30;
             }
             entry.setValue(wait);
         }
@@ -1587,7 +1613,7 @@ public class Gz {
         for (int pellet = 0; pellet < 7; pellet++) {
             Vec3 way = aim.add((gunner.getRandom().nextFloat() - 0.5) * 0.35, (gunner.getRandom().nextFloat() - 0.5) * 0.2,
                     (gunner.getRandom().nextFloat() - 0.5) * 0.35).normalize();
-            for (double d = 1; d < 10; d += 1.5) {
+            for (double d = 1; d < 14; d += 1.5) {
                 Vec3 point = muzzle.add(way.scale(d));
                 at(level, point.x, point.y, point.z, "particle minecraft:crit ~ ~ ~ 0 0 0 0 1 force");
             }
@@ -1596,8 +1622,8 @@ public class Gz {
         at(level, flash.x, flash.y, flash.z, "particle minecraft:flame ~ ~ ~ 0.2 0.2 0.2 0.05 25 force");
         at(level, flash.x, flash.y, flash.z, "particle minecraft:smoke ~ ~ ~ 0.3 0.3 0.3 0.05 25 force");
         at(level, muzzle.x, muzzle.y, muzzle.z, "playsound minecraft:entity.generic.explode hostile @a ~ ~ ~ 2 1.9");
-        target.hurtServer(level, level.damageSources().mobAttack(gunner), (float) Math.max(3, 13 - distance));
-        target.push(aim.x * 0.7, 0.3, aim.z * 0.7);
+        target.hurtServer(level, level.damageSources().mobAttack(gunner), (float) Math.max(6, 20 - distance));
+        target.push(aim.x * 1.1, 0.35, aim.z * 1.1);
         target.connection.send(new net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket(target));
     }
 
@@ -1963,7 +1989,7 @@ public class Gz {
             at(shell.level, shell.to.x, shell.to.y, shell.to.z, "playsound minecraft:entity.firework_rocket.twinkle hostile @a ~ ~ ~ 2 1");
             for (ServerPlayer p : shell.level.getServer().getPlayerList().getPlayers()) {
                 if (p.level() == shell.level && p.isAlive() && !inDome(p) && p.position().distanceTo(shell.to) < 3.5) {
-                    p.hurtServer(shell.level, shell.level.damageSources().magic(), 8);
+                    p.hurtServer(shell.level, shell.level.damageSources().explosion(null, null), 8);
                 }
             }
         }
@@ -2116,6 +2142,29 @@ public class Gz {
         return 0.8 * Math.max(0, 1 - ticks / 18000.0);
     }
 
+    private static boolean portalBlock(BlockState state) {
+        return state.is(Blocks.OBSIDIAN) || state.is(Blocks.CRYING_OBSIDIAN) || state.is(Blocks.NETHER_PORTAL);
+    }
+
+    // мобов отгоняет от портала задания и выталкивает из любых порталов
+    private void guardPortals(MinecraftServer s) {
+        for (Mob mob : runMobs(s)) {
+            boolean atQuest = (quest == 1 || quest == 2) && mob.level() == s.overworld()
+                    && mob.blockPosition().closerThan(questPos, 5);
+            if (!atQuest && !mob.level().getBlockState(mob.blockPosition()).is(Blocks.NETHER_PORTAL)) continue;
+            Vec3 center = atQuest ? Vec3.atCenterOf(questPos) : Vec3.atCenterOf(mob.blockPosition());
+            double dx = mob.getX() - center.x, dz = mob.getZ() - center.z;
+            double length = Math.hypot(dx, dz);
+            if (length < 0.1) {
+                dx = 0;
+                dz = 1;
+                length = 1;
+            }
+            mob.getNavigation().stop();
+            mob.teleportTo(center.x + dx / length * 6, mob.getY(), center.z + dz / length * 6);
+        }
+    }
+
     // раз в секунду: замедление и уборка тех, кто 20 секунд не может добраться
     private void mobTick(MinecraftServer s, List<ServerPlayer> players) {
         chases.keySet().removeIf(m -> !m.isAlive() || m.isRemoved());
@@ -2123,7 +2172,7 @@ public class Gz {
             String name = mob.getName().getString();
             if (name.equals(RUNNER)) continue;
             var speed = mob.getAttribute(Attributes.MOVEMENT_SPEED);
-            if (speed != null) {
+            if (speed != null && !mob.entityTags().contains("gz_trader")) {
                 speed.addOrUpdateTransientModifier(new AttributeModifier(Identifier.fromNamespaceAndPath("gz", "slow"),
                         -slow(), AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
             }
@@ -2223,10 +2272,14 @@ public class Gz {
         shellTick();
         domeTick(players);
         if (s.getTickCount() % 5 == 0) healthBars(players);
-        if (victory) {
+        if (victory) { // забег не кончается: эгиду надо успеть опробовать
             victory = false;
+            quest = 0;
+            keeper = null;
+            stage++;
             run(s, "title @a title {text:\"ПОБЕДА\",color:\"gold\",bold:true}");
-            stop(s, "Забег пройден за " + ticks / 1200 + " мин " + ticks / 20 % 60 + " с!");
+            for (ServerPlayer p : players) grant(p, index(AEGIS.get()));
+            say(s, "Визер повержен за " + ticks / 1200 + " мин! Вам досталась эгида. Забег продолжается без конца, /zabeg stop - закончить");
         }
         if (running) questTick(s, players);
         rocketTick();
@@ -2245,6 +2298,7 @@ public class Gz {
         }
 
         if (ticks % 20 == 0) mobTick(s, players);
+        if (ticks % 5 == 0) guardPortals(s);
         if (ticks % 10 == 0) beacons();
 
         if (--nextChest <= 0) {
@@ -2349,7 +2403,21 @@ public class Gz {
             event.setCanceled(true);
             return;
         }
-        if (event.getEntity() instanceof ServerPlayer p && style(p).dodge > 0) event.setCanceled(true);
+        if (event.getEntity() instanceof ServerPlayer p && style(p).dodge > 0) {
+            event.setCanceled(true);
+            return;
+        }
+        // эгида целиком гасит одну атаку и уходит в перезарядку
+        if (event.getEntity() instanceof ServerPlayer p && count(p, AEGIS.get()) > 0
+                && aegis.getOrDefault(p.getUUID(), 0) <= 0
+                && (attacker != null && attacker != p
+                        || event.getSource().is(net.minecraft.tags.DamageTypeTags.IS_EXPLOSION))) {
+            event.setCanceled(true);
+            aegis.put(p.getUUID(), Math.max(200, 600 - 100 * (count(p, AEGIS.get()) - 1)));
+            style(p).dodge = 10;
+            at(p.level(), p.getX(), p.getY() + 1, p.getZ(), "particle minecraft:totem_of_undying ~ ~ ~ 0.5 0.8 0.5 0.2 40 force");
+            at(p.level(), p.getX(), p.getY(), p.getZ(), "playsound minecraft:item.shield.block player @a ~ ~ ~ 1.5 0.7");
+        }
     }
 
     private void damage(LivingDamageEvent.Post event) {
@@ -2483,10 +2551,7 @@ public class Gz {
         if (event.getEntity() == herder) {
             ServerLevel where = (ServerLevel) herder.level();
             giveBack(where.getServer());
-            for (int i = 0; i < where.getServer().getPlayerList().getPlayers().size(); i++) {
-                where.addFreshEntity(new ItemEntity(where, herder.getX(), herder.getY() + 1, herder.getZ(),
-                        new ItemStack(SPIT.get())));
-            }
+            for (ServerPlayer p : where.getServer().getPlayerList().getPlayers()) grant(p, index(SPIT.get()));
             say(where.getServer(), "Погонщик повержен! Всё украденное вернулось");
             herder = null;
         }
@@ -2494,18 +2559,12 @@ public class Gz {
                 && event.getEntity().level() instanceof ServerLevel level) {
             guardAlive = false;
             List<Item> legendary = List.of(CANDLE.get(), POWDER.get(), SEAL.get(), ANCHOR.get(), WARD.get());
-            LivingEntity dead = event.getEntity();
-            for (int i = 0; i < level.getServer().getPlayerList().getPlayers().size(); i++) {
-                ItemEntity loot = new ItemEntity(level, dead.getX(), dead.getY() + 1, dead.getZ(),
-                        new ItemStack(legendary.get(level.getRandom().nextInt(legendary.size()))));
-                loot.setGlowingTag(true);
-                level.addFreshEntity(loot);
+            for (ServerPlayer p : level.getServer().getPlayerList().getPlayers()) {
+                grant(p, index(legendary.get(level.getRandom().nextInt(legendary.size()))));
+                give(p, new ItemStack(PEARL.get()));
+                give(p, new ItemStack(HOME.get()));
             }
-            for (int i = 0; i < level.getServer().getPlayerList().getPlayers().size(); i++) {
-                level.addFreshEntity(new ItemEntity(level, dead.getX(), dead.getY() + 1, dead.getZ(), new ItemStack(PEARL.get())));
-                level.addFreshEntity(new ItemEntity(level, dead.getX(), dead.getY() + 1, dead.getZ(), new ItemStack(HOME.get())));
-            }
-            say(level.getServer(), GUARD + " повержен! Заберите артефакт, жемчуг и зелье");
+            say(level.getServer(), GUARD + " повержен! Артефакт, жемчуг и зелье уже у вас");
         }
         if (quest == 4 && event.getEntity().getName().getString().equals(FINAL_BOSS)) {
             victory = true;
@@ -2516,9 +2575,10 @@ public class Gz {
         if (bossAlive && name.equals(BOSS)) {
             bossAlive = false;
             stage++;
-            say(s, "Босс побеждён! Этап " + stage + ". Из него вылетает тайник!");
-            if (event.getEntity().level() instanceof ServerLevel level) {
-                drop(level, event.getEntity().blockPosition().getX(), event.getEntity().blockPosition().getZ());
+            say(s, "Босс побеждён! Этап " + stage + ". Выберите награду");
+            for (ServerPlayer p : s.getPlayerList().getPlayers()) {
+                due.merge(p.getUUID(), 1, Integer::sum);
+                offerReward(p);
             }
         }
     }
@@ -2544,7 +2604,8 @@ public class Gz {
                 classOf(p), (cooldowns.getOrDefault(p.getUUID(), 0) + 19) / 20,
                 hero(p).level, hero(p).xp, hero(p).need(), hero(p).points,
                 quest, charging ? questProgress / 20 : -1, questGoal / 20, questPos.getX(), questPos.getZ(),
-                (domeCooldown + 19) / 20)));
+                (domeCooldown + 19) / 20,
+                count(p, AEGIS.get()) > 0 ? (aegis.getOrDefault(p.getUUID(), 0) + 19) / 20 : -1)));
     }
 
     // урон растёт от комбо и в прыжке
@@ -2681,6 +2742,7 @@ public class Gz {
             if (classOf(p) != 5) p.resetFallDistance();
         }
         cooldowns.computeIfPresent(p.getUUID(), (k, v) -> v > 0 ? v - 1 : 0);
+        aegis.computeIfPresent(p.getUUID(), (k, v) -> v > 0 ? v - 1 : 0);
         if (classOf(p) == 1 && p.tickCount % 40 == 0 && !p.getInventory().hasAnyMatching(x -> x.is(Items.ARROW))) {
             give(p, new ItemStack(Items.ARROW, 32));
         }
@@ -2896,6 +2958,12 @@ public class Gz {
         p.level().removeBlock(pos, false);
         at(p.level(), pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
                 "particle minecraft:totem_of_undying ~ ~ ~ 0.3 0.3 0.3 0.4 40");
+    }
+
+    private static void give(ServerPlayer p, ItemStack stack) {
+        if (!p.getInventory().add(stack)) {
+            p.level().addFreshEntity(new ItemEntity(p.level(), p.getX(), p.getY() + 0.5, p.getZ(), stack));
+        }
     }
 
     private void grant(ServerPlayer p, int id) {

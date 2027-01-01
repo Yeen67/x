@@ -23,14 +23,6 @@ jobs:
 
       - name: Build with Gradle
         run: ./gradlew build
-      - name: Debug API
-        if: always()
-        run: |
-          for c in net.minecraft.client.Camera; do
-            for j in $(find ~/.gradle build -name '*.jar' 2>/dev/null); do
-              if unzip -l "$j" 2>/dev/null | grep -q "$(echo $c | tr . /).class"; then echo "== $c"; javap -c -p -cp "$j" "$c" | awk '/(public|private|protected) [^=]*(update|alignWithEntity|calculateFov|calculateHudFov)\(/{f=1} /^$/{f=0} f' | grep -E 'invoke|public|private'; break; fi
-            done
-          done
       - name: Upload jar
         uses: actions/upload-artifact@v4
         with:

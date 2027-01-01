@@ -46,6 +46,7 @@ public class GzClient {
             e.register(SHELTER);
         });
         NeoForge.EVENT_BUS.addListener(this::tick);
+        NeoForge.EVENT_BUS.addListener(RorCamera::offset);
 
         modBus.addListener((RegisterClientPayloadHandlersEvent e) -> {
             e.register(ItemsPayload.TYPE, (payload, context) -> items = payload.counts());
@@ -63,40 +64,6 @@ public class GzClient {
 
     static List<Integer> items = List.of();
 
-    private ChipMusic calm, battle;
-    private int musicWait;
-
-    private void stopMusic(Minecraft mc) {
-        if (calm == null) return;
-        calm.end();
-        battle.end();
-        mc.getSoundManager().stop(calm);
-        mc.getSoundManager().stop(battle);
-        calm = null;
-        battle = null;
-    }
-
-    // обе дорожки играют одновременно, в бою плавно выходит вперёд боевая
-    private void music(Minecraft mc) {
-        if (GzHud.state.get(0) != 1) {
-            stopMusic(mc);
-            return;
-        }
-        mc.getMusicManager().stopPlaying();
-        boolean fight = GzHud.state.get(4) < 0 || GzHud.state.get(7) != 0 || GzHud.state.get(5) >= 10;
-        if (musicWait > 0) musicWait--;
-        if (calm == null || musicWait == 0
-                && (!mc.getSoundManager().isActive(calm) || !mc.getSoundManager().isActive(battle))) {
-            stopMusic(mc);
-            calm = new ChipMusic(Gz.MUSIC_CALM.get(), fight ? 0 : 0.6f);
-            battle = new ChipMusic(Gz.MUSIC_BATTLE.get(), fight ? 0.7f : 0);
-            mc.getSoundManager().play(calm);
-            mc.getSoundManager().play(battle);
-            musicWait = 40;
-        }
-        calm.target = fight ? 0 : 0.6f;
-        battle.target = fight ? 0.7f : 0;
-    }
     private static int count(LocalPlayer p, Item item) {
         int id = Gz.index(item);
         return id >= 0 && id < items.size() ? items.get(id) : 0;
@@ -113,14 +80,15 @@ public class GzClient {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer p = mc.player;
         if (p == null) {
-            stopMusic(mc);
+            Music.stop(mc);
             GzHud.state = GzHud.IDLE;
             state = 0;
             momentum = false;
             return;
         }
         if (mc.isPaused()) return;
-        music(mc);
+        Music.tick(mc);
+        RorCamera.tick(mc);
 
         if (p.isSpectator() || p.getAbilities().flying || p.isInWater() || p.isPassenger() || !p.isAlive()) {
             setState(p, 0);

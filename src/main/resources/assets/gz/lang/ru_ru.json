@@ -86,5 +86,7 @@
   "item.gz.echo_strike.desc": "Комбо даёт шанс второго удара",
   "item.gz.frenzy_crown": "Корона безумия",
   "item.gz.frenzy_crown.desc": "Комбо даёт шанс суперкрита",
-  "item.gz.shotgun": "Дробовик"
+  "item.gz.shotgun": "Дробовик",
+  "item.gz.aegis": "Эгида",
+  "item.gz.aegis.desc": "Полностью гасит одну атаку, затем перезаряжается 30 с"
 }
