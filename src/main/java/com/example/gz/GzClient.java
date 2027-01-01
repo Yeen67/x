@@ -94,7 +94,7 @@ public class GzClient {
         maxCharges = max;
         while (UPGRADE.consumeClick()) ClientPacketDistributor.sendToServer(new MovePayload(41));
         while (ABILITY.consumeClick()) ClientPacketDistributor.sendToServer(new MovePayload(40));
-        if (charges < max && ++recharge >= 40) {
+        if (charges < max && ++recharge >= 40 * Math.max(0.4, 1 - 0.1 * count(p, Gz.FLYWHEEL.get()))) {
             charges++;
             recharge = 0;
         }
