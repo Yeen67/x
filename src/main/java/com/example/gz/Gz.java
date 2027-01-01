@@ -1,6 +1,8 @@
 package com.example.gz;
 
 import net.minecraft.commands.Commands;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.item.component.Tool;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.level.Level;
@@ -97,7 +99,7 @@ public class Gz {
 
     static final DeferredItem<Item> SHARD = ITEMS.registerSimpleItem("xp_emerald");
 
-    private static final int UPGRADES = 8;
+    private static final int UPGRADES = 10;
     private static class Hero {
         int level, xp, points;
         final int[] up = new int[UPGRADES];
@@ -125,6 +127,8 @@ public class Gz {
 
     // квест: 1 зарядить портал, 2 войти в ад, 3 зарядить алтарь, 4 убить владыку
     private boolean victory;
+    private static final String GUARD = "Страж врат";
+    private boolean charging, guardAlive;
     private static final String FINAL_BOSS = "Владыка пепла";
     private int quest, questProgress, questGoal;
     private BlockPos questPos = BlockPos.ZERO;
@@ -346,43 +350,99 @@ public class Gz {
         p.level().addFreshEntity(new ItemEntity(p.level(), p.getX(), p.getY() + 0.5, p.getZ(), stack));
     }
 
-    private static ItemStack gear(Item item, String name) {
+    private static ItemStack gear(Item item, String name, int level) {
         ItemStack stack = new ItemStack(item);
-        stack.set(DataComponents.CUSTOM_NAME, Component.literal(name + MARK));
+        stack.set(DataComponents.CUSTOM_NAME, Component.literal(name + (level > 0 ? " +" + level : "") + MARK));
         stack.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
+        if (level >= 5) stack.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
         return stack;
-    }
-
-    private static void wear(ServerPlayer p, EquipmentSlot slot, ItemStack stack) {
-        ItemStack old = p.getItemBySlot(slot).copy();
-        p.setItemSlot(slot, stack);
-        if (!old.isEmpty() && !p.getInventory().add(old)) dropAt(p, old);
     }
 
     private static void give(ServerPlayer p, ItemStack stack) {
         if (!p.getInventory().add(stack)) dropAt(p, stack);
     }
 
+    // кирка, которая копает и как лопата
+    private static ItemStack multitool(ServerPlayer p, int level) {
+        Item[] tiers = {Items.STONE_PICKAXE, Items.COPPER_PICKAXE, Items.IRON_PICKAXE,
+                Items.DIAMOND_PICKAXE, Items.NETHERITE_PICKAXE, Items.NETHERITE_PICKAXE};
+        ItemStack stack = gear(tiers[level], "Кирко-лопата", level);
+        var blocks = p.level().registryAccess().lookupOrThrow(Registries.BLOCK);
+        float speed = 5 + 2 * level;
+        stack.set(DataComponents.TOOL, new Tool(List.of(
+                Tool.Rule.minesAndDrops(blocks.getOrThrow(BlockTags.MINEABLE_WITH_PICKAXE), speed),
+                Tool.Rule.minesAndDrops(blocks.getOrThrow(BlockTags.MINEABLE_WITH_SHOVEL), speed)), 1, 0, true));
+        return stack;
+    }
+
+    // ставит вещь комплекта на старое место или выдаёт новую
+    private static void put(ServerPlayer p, String base, EquipmentSlot slot, ItemStack stack) {
+        for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
+            var name = p.getInventory().getItem(i).get(DataComponents.CUSTOM_NAME);
+            if (name != null && name.getString().startsWith(base) && name.getString().endsWith(MARK)) {
+                p.getInventory().setItem(i, stack);
+                return;
+            }
+        }
+        if (slot == null) {
+            give(p, stack);
+            return;
+        }
+        ItemStack old = p.getItemBySlot(slot).copy();
+        p.setItemSlot(slot, stack);
+        if (!old.isEmpty()) give(p, old);
+    }
+
+    private void weapon(ServerPlayer p, Item[] tiers, String name, int level) {
+        put(p, name, null, gear(tiers[level], name, level));
+    }
+
+    // материал брони меняется с уровнем: кожа, медь, кольчуга, железо, алмаз, незерит
+    private void armor(ServerPlayer p, EquipmentSlot slot, String name, int level) {
+        Item[][] sets = {
+                {Items.LEATHER_HELMET, Items.COPPER_HELMET, Items.CHAINMAIL_HELMET, Items.IRON_HELMET, Items.DIAMOND_HELMET, Items.NETHERITE_HELMET},
+                {Items.LEATHER_CHESTPLATE, Items.COPPER_CHESTPLATE, Items.CHAINMAIL_CHESTPLATE, Items.IRON_CHESTPLATE, Items.DIAMOND_CHESTPLATE, Items.NETHERITE_CHESTPLATE},
+                {Items.LEATHER_LEGGINGS, Items.COPPER_LEGGINGS, Items.CHAINMAIL_LEGGINGS, Items.IRON_LEGGINGS, Items.DIAMOND_LEGGINGS, Items.NETHERITE_LEGGINGS},
+                {Items.LEATHER_BOOTS, Items.COPPER_BOOTS, Items.CHAINMAIL_BOOTS, Items.IRON_BOOTS, Items.DIAMOND_BOOTS, Items.NETHERITE_BOOTS}};
+        int row = slot == EquipmentSlot.HEAD ? 0 : slot == EquipmentSlot.CHEST ? 1 : slot == EquipmentSlot.LEGS ? 2 : 3;
+        put(p, name, slot, gear(sets[row][level], name, level));
+    }
+
     private void giveKit(ServerPlayer p, int id) {
         removeKit(p);
+        refreshKit(p, id);
+        if (id == 1) give(p, new ItemStack(Items.ARROW, 32));
+    }
+
+    private void refreshKit(ServerPlayer p, int id) {
+        int w = up(p, 8);
+        int a = up(p, 9);
+        Item[] swords = {Items.STONE_SWORD, Items.COPPER_SWORD, Items.IRON_SWORD, Items.DIAMOND_SWORD,
+                Items.NETHERITE_SWORD, Items.NETHERITE_SWORD};
+        Item[] axes = {Items.STONE_AXE, Items.COPPER_AXE, Items.IRON_AXE, Items.DIAMOND_AXE,
+                Items.NETHERITE_AXE, Items.NETHERITE_AXE};
         if (id == 0) {
-            give(p, gear(Items.IRON_AXE, "Тесак рубаки"));
-            wear(p, EquipmentSlot.CHEST, gear(Items.CHAINMAIL_CHESTPLATE, "Кольчуга рубаки"));
+            weapon(p, axes, "Тесак рубаки", w);
+            armor(p, EquipmentSlot.CHEST, "Нагрудник рубаки", a);
+            armor(p, EquipmentSlot.FEET, "Сапоги рубаки", a);
         } else if (id == 1) {
-            give(p, gear(Items.BOW, "Лук стрелка"));
-            give(p, gear(Items.STONE_SWORD, "Нож стрелка"));
-            give(p, new ItemStack(Items.ARROW, 32));
-            wear(p, EquipmentSlot.FEET, gear(Items.LEATHER_BOOTS, "Сапоги стрелка"));
+            put(p, "Лук стрелка", null, gear(Items.BOW, "Лук стрелка", w));
+            weapon(p, swords, "Нож стрелка", w);
+            armor(p, EquipmentSlot.CHEST, "Куртка стрелка", a);
+            armor(p, EquipmentSlot.FEET, "Сапоги стрелка", a);
         } else if (id == 2) {
-            give(p, gear(Items.BLAZE_ROD, "Жезл грозоведа"));
-            give(p, gear(Items.STONE_SWORD, "Клинок грозоведа"));
-            wear(p, EquipmentSlot.HEAD, gear(Items.GOLDEN_HELMET, "Венец грозоведа"));
+            put(p, "Жезл грозоведа", null, gear(Items.BLAZE_ROD, "Жезл грозоведа", w));
+            weapon(p, swords, "Клинок грозоведа", w);
+            armor(p, EquipmentSlot.HEAD, "Венец грозоведа", a);
+            armor(p, EquipmentSlot.CHEST, "Мантия грозоведа", a);
         } else {
-            give(p, gear(Items.STONE_AXE, "Молот стража"));
-            wear(p, EquipmentSlot.OFFHAND, gear(Items.SHIELD, "Щит стража"));
-            wear(p, EquipmentSlot.CHEST, gear(Items.IRON_CHESTPLATE, "Латы стража"));
-            wear(p, EquipmentSlot.LEGS, gear(Items.IRON_LEGGINGS, "Поножи стража"));
+            weapon(p, axes, "Молот стража", w);
+            put(p, "Щит стража", EquipmentSlot.OFFHAND, gear(Items.SHIELD, "Щит стража", a));
+            armor(p, EquipmentSlot.HEAD, "Шлем стража", a);
+            armor(p, EquipmentSlot.CHEST, "Латы стража", a);
+            armor(p, EquipmentSlot.LEGS, "Поножи стража", a);
         }
+        put(p, "Кирко-лопата", null, multitool(p, w));
     }
 
     private static void removeKit(ServerPlayer p) {
@@ -582,6 +642,7 @@ public class Gz {
         h.up[h.offer[choice]]++;
         h.points--;
         h.offer = null;
+        if (classOf(p) >= 0) refreshKit(p, classOf(p));
         applyStats(p);
         sendState(p);
         if (h.points > 0) offerUpgrades(p);
@@ -602,12 +663,25 @@ public class Gz {
         return near;
     }
 
-    // площадка 9x9 и расчищенное место над ней
-    private void platform(ServerLevel level, BlockPos center, Block floor) {
-        for (int x = -4; x <= 4; x++) {
-            for (int z = -4; z <= 4; z++) {
-                level.setBlockAndUpdate(center.offset(x, -1, z), floor.defaultBlockState());
-                for (int y = 0; y <= 5; y++) level.removeBlock(center.offset(x, y, z), false);
+    // большая круглая арена: ровный пол, без деревьев, холмов и жидкостей над ним
+    private void arena(ServerLevel level, BlockPos center, Block floor) {
+        int radius = 28;
+        for (int x = -radius - 2; x <= radius + 2; x++) {
+            for (int z = -radius - 2; z <= radius + 2; z++) {
+                double distance = Math.hypot(x, z);
+                if (distance > radius + 2) continue;
+                level.getChunk((center.getX() + x) >> 4, (center.getZ() + z) >> 4);
+                for (int y = -1; y <= 40; y++) {
+                    BlockPos pos = center.offset(x, y, z);
+                    var state = level.getBlockState(pos);
+                    if (distance > radius) { // по краю только убираем жидкости, чтобы не затекали
+                        if (!state.getFluidState().isEmpty()) level.setBlock(pos, floor.defaultBlockState(), 18);
+                    } else if (y < 0) {
+                        level.setBlock(pos, floor.defaultBlockState(), 18);
+                    } else if (!state.isAir()) {
+                        level.setBlock(pos, Blocks.AIR.defaultBlockState(), 18);
+                    }
+                }
             }
         }
     }
@@ -619,10 +693,12 @@ public class Gz {
         int z = (int) (p.getZ() + Math.sin(angle) * 120);
         level.getChunk(x >> 4, z >> 4);
         questPos = new BlockPos(x, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
-        platform(level, questPos, Blocks.POLISHED_BLACKSTONE);
+        arena(level, questPos, Blocks.POLISHED_BLACKSTONE);
         frame(level, false);
         quest = 1;
         questProgress = 0;
+        charging = false;
+        guardAlive = false;
         questGoal = 1200;
         say(level.getServer(), "Задание: доберитесь до портала в ад и удержите круг");
     }
@@ -648,10 +724,11 @@ public class Gz {
                 questPos = new BlockPos((int) (p.getX() + Math.cos(angle) * 70), y,
                         (int) (p.getZ() + Math.sin(angle) * 70));
                 nether.getChunk(questPos.getX() >> 4, questPos.getZ() >> 4);
-                platform(nether, questPos, Blocks.BLACKSTONE);
+                arena(nether, questPos, Blocks.BLACKSTONE);
                 nether.setBlockAndUpdate(questPos, Blocks.CRYING_OBSIDIAN.defaultBlockState());
                 quest = 3;
                 questProgress = 0;
+                charging = false;
                 questGoal = 900;
                 stage++;
                 say(s, "Задание: доберитесь до алтаря пепла (может понадобиться мост)");
@@ -664,7 +741,8 @@ public class Gz {
         boolean inside = players.stream().anyMatch(p -> p.level() == level && p.isAlive()
                 && Math.hypot(p.getX() - questPos.getX(), p.getZ() - questPos.getZ()) <= 10
                 && Math.abs(p.getY() - questPos.getY()) < 12);
-        if (inside) questProgress++;
+        if (!charging) inside = false;
+        if (inside && questProgress < questGoal) questProgress++;
         if (ticks % 5 == 0) {
             for (int i = 0; i < 64; i++) {
                 double a = i * Math.PI / 32;
@@ -676,7 +754,7 @@ public class Gz {
         if (inside && questProgress % 160 == 0) {
             for (ServerPlayer p : players) if (p.level() == level) wave(s, p);
         }
-        if (questProgress < questGoal) return;
+        if (questProgress < questGoal || (quest == 1 && guardAlive)) return;
         if (quest == 1) {
             frame(level, true);
             quest = 2;
@@ -1007,6 +1085,19 @@ public class Gz {
         }
         if (!running || !(event.getEntity() instanceof Enemy)) return;
         dropXp(event.getEntity());
+        if (guardAlive && event.getEntity().getName().getString().equals(GUARD)
+                && event.getEntity().level() instanceof ServerLevel level) {
+            guardAlive = false;
+            List<Item> legendary = List.of(CANDLE.get(), POWDER.get(), SEAL.get(), ANCHOR.get(), WARD.get());
+            LivingEntity dead = event.getEntity();
+            for (int i = 0; i < level.getServer().getPlayerList().getPlayers().size(); i++) {
+                ItemEntity loot = new ItemEntity(level, dead.getX(), dead.getY() + 1, dead.getZ(),
+                        new ItemStack(legendary.get(level.getRandom().nextInt(legendary.size()))));
+                loot.setGlowingTag(true);
+                level.addFreshEntity(loot);
+            }
+            say(level.getServer(), GUARD + " повержен! Заберите легендарный артефакт");
+        }
         if (quest == 4 && event.getEntity().getName().getString().equals(FINAL_BOSS)) {
             victory = true;
             return;
@@ -1042,7 +1133,7 @@ public class Gz {
                 grind(p)[0], grind(p)[1], due.getOrDefault(p.getUUID(), 0),
                 classOf(p), (cooldowns.getOrDefault(p.getUUID(), 0) + 19) / 20,
                 hero(p).level, hero(p).xp, hero(p).need(), hero(p).points,
-                quest, questProgress / 20, questGoal / 20, questPos.getX(), questPos.getZ())));
+                quest, charging ? questProgress / 20 : -1, questGoal / 20, questPos.getX(), questPos.getZ())));
     }
 
     // урон растёт от комбо и в прыжке
@@ -1059,7 +1150,7 @@ public class Gz {
         if (id == 0 && direct == p) multiplier += 0.3f;
         if (id == 1 && direct instanceof Projectile) multiplier += 0.6f;
         if (direct != null && reflected.contains(direct.getUUID())) multiplier *= 4;
-        multiplier += 0.15f * up(p, 0);
+        multiplier += 0.15f * up(p, 0) + 0.1f * up(p, 8);
         if (id == 1 && direct instanceof Projectile) multiplier += 0.2f * up(p, 7);
         if (id == 0 && direct == p && up(p, 7) > 0) p.heal(0.3f * up(p, 7));
         event.setNewDamage(event.getNewDamage() * multiplier);
@@ -1071,7 +1162,8 @@ public class Gz {
             if (count > 0) event.setNewDamage(event.getNewDamage() * (float) Math.pow(0.92, count));
             if (classOf(p) == 3) event.setNewDamage(event.getNewDamage() * 0.75f
                     * (float) Math.pow(0.94, up(p, 7)));
-            event.setNewDamage(event.getNewDamage() * (float) Math.pow(0.94, up(p, 2)));
+            event.setNewDamage(event.getNewDamage() * (float) Math.pow(0.94, up(p, 2))
+                    * (float) Math.pow(0.96, up(p, 9)));
         }
     }
 
@@ -1236,6 +1328,23 @@ public class Gz {
             due.merge(p.getUUID(), 1, Integer::sum);
             offerReward(p);
             return;
+        }
+        if (running && !charging && (quest == 1 || quest == 3)) {
+            boolean portal = quest == 1 && p.level() == p.level().getServer().overworld()
+                    && event.getPos().closerThan(questPos, 6)
+                    && p.level().getBlockState(event.getPos()).is(Blocks.OBSIDIAN);
+            if (portal || quest == 3 && event.getPos().equals(questPos)) {
+                event.setCanceled(true);
+                charging = true;
+                say(p.level().getServer(), "Зарядка началась! Держитесь в круге");
+                if (portal) {
+                    guardAlive = true;
+                    summon(p.level().getServer(), p, "ravager", GUARD, questPos.getX() + 0.5, questPos.getZ() + 8.5,
+                            70 + 30 * p.level().getServer().getPlayerList().getPlayers().size());
+                    say(p.level().getServer(), "Пробудился " + GUARD + "!");
+                }
+                return;
+            }
         }
         int[] offer = caches.get(event.getPos());
         if (offer == null || !p.level().getBlockState(event.getPos()).is(CACHE.get())) return;

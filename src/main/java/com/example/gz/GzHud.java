@@ -149,7 +149,10 @@ final class GzHud {
         Minecraft mc = Minecraft.getInstance();
         String[] names = {"", "Зарядить портал в ад", "Войти в портал", "Зарядить алтарь пепла", "Убить Владыку пепла"};
         String text = "Задание: " + names[quest];
-        if (quest == 1 || quest == 3) text += "  " + state.get(23) + "/" + state.get(24) + " с";
+        if (quest == 1 || quest == 3) {
+            text += state.get(23) < 0 ? (quest == 1 ? "  (нажми на раму портала)" : "  (нажми на алтарь)")
+                    : "  " + state.get(23) + "/" + state.get(24) + " с";
+        }
         boolean rightWorld = (quest >= 3) == mc.player.level().dimensionType().hasCeiling();
         if (quest < 4 && rightWorld) {
             double dx = state.get(25) - mc.player.getX();
