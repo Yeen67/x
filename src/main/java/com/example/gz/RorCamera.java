@@ -46,10 +46,8 @@ final class RorCamera {
         CameraType type = mc.options.getCameraType();
         if (!active || mc.player == null || type.isFirstPerson() || type.isMirrored()) return;
         Vec3 eye = mc.player.getEyePosition();
-        var aimed = AimAssist.target;
-        double distance = aimed != null ? aimed.position().add(0, aimed.getBbHeight() * 0.6, 0).distanceTo(eye)
-                : mc.player.pick(32, 1, false).getLocation().distanceTo(eye);
-        int color = aimed != null ? 0xFFFF4444 : 0xFFFFFFFF;
+        double distance = mc.player.pick(32, 1, false).getLocation().distanceTo(eye);
+        int color = 0xFFFFFFFF;
         double focal = g.guiHeight() / 2.0 / Math.tan(Math.toRadians(mc.options.fov().get()) / 2);
         int x = g.guiWidth() / 2 - (int) (RIGHT / (BACK + distance) * focal);
         int y = g.guiHeight() / 2 + (int) (UP / (BACK + distance) * focal);

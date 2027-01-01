@@ -21,8 +21,7 @@ import net.neoforged.neoforge.common.NeoForge;
 public class GzClient {
     private static final KeyMapping SLIDE =
             new KeyMapping("key.gz.slide", InputConstants.KEY_C, KeyMapping.Category.MOVEMENT);
-    private static final KeyMapping ABILITY =
-            new KeyMapping("key.gz.ability", InputConstants.KEY_R, KeyMapping.Category.MOVEMENT);
+
     private static final KeyMapping UPGRADE =
             new KeyMapping("key.gz.upgrade", InputConstants.KEY_G, KeyMapping.Category.MOVEMENT);
     private static final KeyMapping SHELTER =
@@ -41,23 +40,22 @@ public class GzClient {
         modBus.addListener((RegisterKeyMappingsEvent e) -> {
             e.register(SLIDE);
             e.register(DASH);
-            e.register(ABILITY);
+
             e.register(UPGRADE);
             e.register(SHELTER);
         });
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(RorCamera::offset);
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.RenderFrameEvent.Pre e) ->
-                AimAssist.frame(Minecraft.getInstance()));
+
 
         modBus.addListener((RegisterClientPayloadHandlersEvent e) -> {
             e.register(ItemsPayload.TYPE, (payload, context) -> items = payload.counts());
-            e.register(TargetsPayload.TYPE, (payload, context) -> AimAssist.ids = payload.ids());
+
             e.register(StatePayload.TYPE, (payload, context) -> GzHud.state = payload.counts());
             e.register(ChoicePayload.TYPE, (payload, context) ->
                     Minecraft.getInstance().gui.setScreen(
-                    payload.counts().isEmpty() ? new ClassScreen()
-                    : payload.counts().get(0) == -2 ? new TradeScreen(payload.counts())
+
+                    payload.counts().get(0) == -2 ? new TradeScreen(payload.counts())
                     : payload.counts().get(0) < 0 ? new UpgradeScreen(payload.counts())
                     : new ChoiceScreen(payload.counts())));
         });
@@ -92,7 +90,7 @@ public class GzClient {
         if (mc.isPaused()) return;
         Music.tick(mc);
         RorCamera.tick(mc);
-        AimAssist.tick(mc);
+
 
         if (p.isSpectator() || p.getAbilities().flying || p.isInWater() || p.isPassenger() || !p.isAlive()) {
             setState(p, 0);
@@ -117,11 +115,11 @@ public class GzClient {
         wasSlide = down;
 
         // рывок
-        int max = 2 + count(p, Gz.SCARF.get()) + (GzHud.state.get(16) == 1 ? 1 : 0);
+        int max = 2 + count(p, Gz.SCARF.get());
         maxCharges = max;
         while (UPGRADE.consumeClick()) ClientPacketDistributor.sendToServer(new MovePayload(41));
         while (SHELTER.consumeClick()) ClientPacketDistributor.sendToServer(new MovePayload(43));
-        while (ABILITY.consumeClick()) ClientPacketDistributor.sendToServer(new MovePayload(40));
+
         if (charges < max && ++recharge >= 40 * Math.max(0.4, 1 - 0.1 * count(p, Gz.FLYWHEEL.get()))) {
             charges++;
             recharge = 0;

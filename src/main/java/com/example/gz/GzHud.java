@@ -144,10 +144,7 @@ final class GzHud {
         for (int i = 0; i < GzClient.maxCharges; i++) {
             g.fill(x + i * 12, y + 9, x + i * 12 + 10, y + 15, i < GzClient.charges ? 0xFF33DDFF : 0xFF333333);
         }
-        if (state.get(16) >= 0) {
-            String text = state.get(17) > 0 ? "R: умение " + state.get(17) + " с" : "R: умение готово";
-            g.text(mc.font, text, x, y - 14, state.get(17) > 0 ? 0xFFAAAAAA : 0xFF55FF55);
-        }
+
     }
 
     private static void experience(GuiGraphicsExtractor g) {
