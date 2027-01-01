@@ -23,6 +23,14 @@ jobs:
 
       - name: Build with Gradle
         run: ./gradlew build
+      - name: Debug API
+        if: always()
+        run: |
+          for c in net.minecraft.client.Camera net.minecraft.client.CameraType net.neoforged.neoforge.client.event.ViewportEvent\$ComputeCameraAngles net.neoforged.neoforge.client.event.CalculateDetachedCameraDistanceEvent net.neoforged.neoforge.event.level.ExplosionEvent\$Detonate net.neoforged.neoforge.event.entity.living.LivingDestroyBlockEvent net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent net.neoforged.neoforge.event.entity.EntityMobGriefingEvent; do
+            for j in $(find ~/.gradle build -name '*.jar' 2>/dev/null); do
+              if unzip -l "$j" 2>/dev/null | grep -q "$(echo $c | tr . /).class"; then echo "== $c"; javap -p -cp "$j" "$c" | grep -vE 'lambda|static final'; break; fi
+            done
+          done
       - name: Upload jar
         uses: actions/upload-artifact@v4
         with:
