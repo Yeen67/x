@@ -42,6 +42,11 @@ final class GzHud {
         });
         NeoForge.EVENT_BUS.addListener((ItemTooltipEvent e) -> {
             Item item = e.getItemStack().getItem();
+            if (Gz.index(item) >= 0) {
+                var tip = e.getToolTip();
+                if (!tip.isEmpty()) tip.set(0, tip.get(0).copy().withColor(Gz.tier(item).color & 0xFFFFFF));
+                tip.add(Gz.tier(item).label());
+            }
             if (Gz.index(item) >= 0 || item == Gz.HOME.get() || item == Gz.PEARL.get()) e.getToolTip().add(description(item));
         });
     }
@@ -301,7 +306,7 @@ final class GzHud {
         if (hovered < 0) return;
         Font font = Minecraft.getInstance().font;
         Item item = Gz.ARTIFACTS.get(hovered).get();
-        String name = new ItemStack(item).getHoverName().getString();
+        String name = new ItemStack(item).getHoverName().getString() + " • " + Gz.tier(item).label().getString();
         List<String> lines = wrap(font, description(item).getString(), 150);
         int width = font.width(name);
         for (String line : lines) width = Math.max(width, font.width(line));
@@ -309,7 +314,7 @@ final class GzHud {
         int y = mouseY + 10;
         g.nextStratum();
         g.fill(x - 4, y - 4, x + width + 4, y + 14 + lines.size() * 10, 0xF0100018);
-        g.text(font, name, x, y, 0xFFFFDD55);
+        g.text(font, name, x, y, Gz.tier(item).color);
         for (int i = 0; i < lines.size(); i++) g.text(font, lines.get(i), x, y + 12 + i * 10, 0xFFFFFFFF);
     }
 }

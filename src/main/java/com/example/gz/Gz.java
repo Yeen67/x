@@ -111,6 +111,10 @@ public class Gz {
 
     private static class Hero {
         int level, xp, points, cooldown, strikes, rush, bowWait;
+        int sprintTime, dashTime, waveWait, moving;
+        double lastX, lastZ;
+        float impact;
+        final java.util.Set<UUID> pierced = new java.util.HashSet<>();
         Role role;
         boolean prompted, equipped;
 
@@ -375,33 +379,19 @@ public class Gz {
     static final DeferredItem<Item> ANGLER_WADERS = ITEMS.registerSimpleItem("angler_waders");
 
 
-    private record Gear(DeferredItem<Item> item, double armor, double health, double speed,
-                        double attackSpeed, double jump, double damage) {}
+    static final DeferredItem<Item> GLASS = ITEMS.registerSimpleItem("glass_oath");
+    static final DeferredItem<Item> CLOCK = ITEMS.registerSimpleItem("lead_clock");
 
-    private static final List<Gear> GEAR = List.of(
-            new Gear(CHOP_CHEST, 3, 2, 0, 0, 0, 0),
-            new Gear(CHOP_BOOTS, 1, 0, 0.08, 0, 0, 0),
-            new Gear(ARCHER_JACKET, 2, 0, 0, 0.12, 0, 0),
-            new Gear(ARCHER_BOOTS, 1, 0, 0.1, 0, 0, 0),
-            new Gear(STORM_CROWN, 2, 0, 0, 0, 0, 0),
-            new Gear(STORM_ROBE, 3, 2, 0, 0, 0, 0),
-            new Gear(GUARD_SHIELD, 0, 0, 0, 0, 0, 0),
-            new Gear(GUARD_HELM, 2, 4, 0, 0, 0, 0),
-            new Gear(GUARD_PLATE, 5, 0, 0, 0, 0, 0),
-            new Gear(GUARD_LEGS, 3, 2, 0, 0, 0, 0),
-            new Gear(SPEAR_CUIRASS, 3, 0, 0, 0, 0, 0.08),
-            new Gear(SPEAR_LEGS, 2, 0, 0.08, 0, 0, 0),
-            new Gear(MACE_HELM, 3, 0, 0, 0, 0, 0.08),
-            new Gear(MACE_BOOTS, 2, 0, 0, 0, 0.15, 0),
-            new Gear(ANGLER_HAT, 1, 0, 0, 0, 0, 0),
-            new Gear(ANGLER_WADERS, 2, 4, 0, 0, 0, 0));
+    private static final List<DeferredItem<Item>> GEAR = List.of(
+            CHOP_CHEST, CHOP_BOOTS, ARCHER_JACKET, ARCHER_BOOTS, STORM_CROWN, STORM_ROBE, GUARD_SHIELD, GUARD_HELM,
+            GUARD_PLATE, GUARD_LEGS, SPEAR_CUIRASS, SPEAR_LEGS, MACE_HELM, MACE_BOOTS, ANGLER_HAT, ANGLER_WADERS);
 
     static final List<DeferredItem<Item>> ARTIFACTS = List.of(BEE, BATTERY, LEECH, BOOTS, CANDLE,
             HEEL, ANCHOR, SCARF, FLINT, POWDER, THORNS, HEART, SANDALS, COIN, SEAL,
             ROCKETS, FANG, WARD, MAGNET, SHIELD, BLEED,
             ANVIL, HIVE, DRONE, WOLF, HORNS, AURA, LENS, CLOVER, SIGIL, FLYWHEEL, FEATHER, SPIT,
             METRONOME, SNEAKERS, ECHO, FRENZY, AEGIS,
-            CHOP_CHEST, CHOP_BOOTS, ARCHER_JACKET, ARCHER_BOOTS, STORM_CROWN, STORM_ROBE, GUARD_SHIELD, GUARD_HELM, GUARD_PLATE, GUARD_LEGS, SPEAR_CUIRASS, SPEAR_LEGS, MACE_HELM, MACE_BOOTS, ANGLER_HAT, ANGLER_WADERS, AUTO_BOW, WHISTLE);
+            CHOP_CHEST, CHOP_BOOTS, ARCHER_JACKET, ARCHER_BOOTS, STORM_CROWN, STORM_ROBE, GUARD_SHIELD, GUARD_HELM, GUARD_PLATE, GUARD_LEGS, SPEAR_CUIRASS, SPEAR_LEGS, MACE_HELM, MACE_BOOTS, ANGLER_HAT, ANGLER_WADERS, AUTO_BOW, WHISTLE, GLASS, CLOCK);
 
     static int index(Item item) {
         for (int i = 0; i < ARTIFACTS.size(); i++) {
@@ -554,7 +544,7 @@ public class Gz {
             clearCaches(e.getServer());
         });
         modBus.addListener((RegisterPayloadHandlersEvent e) -> {
-            var registrar = e.registrar("6");
+            var registrar = e.registrar("7");
             registrar.playToServer(MovePayload.TYPE, MovePayload.CODEC, this::move);
             registrar.playToClient(ItemsPayload.TYPE, ItemsPayload.CODEC);
 
@@ -782,7 +772,8 @@ public class Gz {
                 }
             }
         }
-        h.cooldown = role.seconds * (20 - Math.min(8, h.level / 3));
+        h.cooldown = Math.max(10, (int) Math.round(role.seconds * (20 - Math.min(8, h.level / 3))
+                * Math.pow(0.6, count(p, CLOCK.get()))));
         at(p.level(), p.getX(), p.getY(), p.getZ(), "particle minecraft:crit ~ ~1 ~ 0.6 0.4 0.6 0.2 24 force");
         sendState(p);
     }
@@ -879,7 +870,7 @@ public class Gz {
             if (target == null) return;
             shootArrow(p, target);
             double speed = Math.max(p.getAttributeValue(Attributes.ATTACK_SPEED), 1);
-            swings.put(p.getUUID(), Math.max(4, (int) (16 * 4 / speed)));
+            swings.put(p.getUUID(), Math.max(4, (int) (16 * 4 / speed / shotSpeed(p))));
         } else {
             LivingEntity target = nearest(p, spear ? 4.8 : 3.6);
             if (target == null) return;
@@ -891,6 +882,17 @@ public class Gz {
     }
 
     private void shootArrow(ServerPlayer p, LivingEntity target) {
+        fireArrow(p, target);
+        int jacket = count(p, ARCHER_JACKET.get());
+        if (jacket > 0 && p.getRandom().nextFloat() < 1 - Math.pow(0.7, jacket)) {
+            var other = enemies(p, p.getBoundingBox().inflate(24)).stream()
+                    .filter(e -> e != target && !p.isAlliedTo(e) && p.hasLineOfSight(e) && p.distanceToSqr(e) <= 576)
+                    .min(java.util.Comparator.comparingDouble(p::distanceToSqr)).orElse(target);
+            fireArrow(p, other);
+        }
+    }
+
+    private void fireArrow(ServerPlayer p, LivingEntity target) {
         var entity = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.withDefaultNamespace("arrow"))
                 .create(p.level(), EntitySpawnReason.COMMAND);
         if (!(entity instanceof Projectile arrow)) return;
@@ -1053,7 +1055,7 @@ public class Gz {
         }
         if (h.offer == null) {
             List<Integer> pool = new ArrayList<>();
-            for (Gear g : GEAR) pool.add(index(g.item().get()));
+            for (var g : GEAR) pool.add(index(g.get()));
             java.util.Collections.shuffle(pool);
             h.offer = pool.stream().limit(3).mapToInt(Integer::intValue).toArray();
         }
@@ -1293,7 +1295,7 @@ public class Gz {
     }
 
     private float luck(ServerPlayer p) {
-        return 1 + (hero(p).role == Role.FISHER ? 0.3f : 0) + 0.2f * count(p, CLOVER.get()) + 0.1f * count(p, ANGLER_HAT.get());
+        return 1 + (hero(p).role == Role.FISHER ? 0.3f : 0) + 0.2f * count(p, CLOVER.get());
     }
 
     private float haste(ServerPlayer p) {
@@ -1387,7 +1389,7 @@ public class Gz {
                             && p.distanceToSqr(e) <= 576 && p.hasLineOfSight(e)).toList();
             if (!visible.isEmpty()) {
                 shootArrow(p, visible.get(p.getRandom().nextInt(visible.size())));
-                h.bowWait = Math.max(8, 40 / bows);
+                h.bowWait = Math.max(8, (int) (40 / bows / shotSpeed(p)));
             } else h.bowWait = 5;
         }
         if (h.role == Role.CATS) catPack(p, h);
@@ -1519,7 +1521,7 @@ public class Gz {
         if (p.tickCount % 20 != 0) return;
         base(wolf, Attributes.SCALE, Math.min(1.2 + 0.15 * hero(p).level, 4.0));
         base(wolf, Attributes.MAX_HEALTH, health);
-        base(wolf, Attributes.ATTACK_DAMAGE, (6 + 1.5 * total + 2.5 * hero(p).level) * count(p, WOLF.get()));
+        base(wolf, Attributes.ATTACK_DAMAGE, (6 + 1.5 * total + 2.5 * hero(p).level) * count(p, WOLF.get()) * glassPower(p));
         base(wolf, Attributes.MOVEMENT_SPEED, 0.38);
         if (wolf.distanceToSqr(p) > 400) wolf.teleportTo(p.getX(), p.getY(), p.getZ());
         LivingEntity target = wolf.getTarget();
@@ -2548,6 +2550,7 @@ public class Gz {
                 if (h.role == null && !h.prompted) showClasses(p);
                 if (h.role != null && !h.equipped) equip(p);
                 if (h.cooldown > 0) h.cooldown--;
+                if (p.isAlive()) relicTick(p, h);
             }
             absorb(p);
             if (s.getTickCount() % 20 == 0) {
@@ -2637,7 +2640,7 @@ public class Gz {
             int id = index(stack.getItem());
             if (id < 0) continue;
             owned.computeIfAbsent(p.getUUID(), k -> new int[ARTIFACTS.size()])[id] += stack.getCount();
-            p.sendSystemMessage(Component.literal("+ ").append(stack.getHoverName()));
+            p.sendSystemMessage(Component.literal("+ ").append(artifactName(stack.getItem())));
             p.getInventory().setItem(i, ItemStack.EMPTY);
             changed = true;
         }
@@ -2652,22 +2655,77 @@ public class Gz {
         PacketDistributor.sendToPlayer(p, new ItemsPayload(Arrays.stream(items).boxed().toList()));
     }
 
-    private double gearBonus(ServerPlayer p, java.util.function.ToDoubleFunction<Gear> stat) {
-        double total = 0;
-        for (Gear g : GEAR) total += stat.applyAsDouble(g) * count(p, g.item().get());
-        return total;
+    enum Tier {
+        COMMON(0xFFE6E6E6), RARE(0xFF61C6FF), EPIC(0xFFD59AFF),
+        LEGENDARY(0xFFFFBD46), CURSED(0xFFFF596E);
+        final int color;
+        Tier(int color) { this.color = color; }
+        Component label() {
+            return Component.translatable("gz.tier." + name().toLowerCase(Locale.ROOT)).withColor(color & 0xFFFFFF);
+        }
+    }
+
+    static Tier tier(Item item) {
+        if (item == GLASS.get() || item == CLOCK.get()) return Tier.CURSED;
+        if (item == AEGIS.get() || item == SPIT.get() || legendary().contains(item)) return Tier.LEGENDARY;
+        if (GEAR.stream().anyMatch(g -> g.get() == item)) return Tier.EPIC;
+        return uncommon().contains(item) ? Tier.RARE : Tier.COMMON;
+    }
+
+    static Component artifactName(Item item) {
+        return Component.translatable(item.getDescriptionId()).withColor(tier(item).color & 0xFFFFFF);
+    }
+
+    private float glassPower(ServerPlayer p) {
+        return 1f + 0.6f * count(p, GLASS.get());
+    }
+
+    private float shotSpeed(ServerPlayer p) {
+        return hero(p).moving > 0 ? 1 + 0.35f * count(p, ARCHER_BOOTS.get()) : 1;
+    }
+
+    private void relicTick(ServerPlayer p, Hero h) {
+        if (h.waveWait > 0) h.waveWait--;
+        if (h.sprintTime > 0 && --h.sprintTime == 0) sprintBonus(p, 0);
+        if (Math.hypot(p.getX() - h.lastX, p.getZ() - h.lastZ) > 0.055) h.moving = 3;
+        else if (h.moving > 0) h.moving--;
+        h.lastX = p.getX();
+        h.lastZ = p.getZ();
+        int waders = count(p, ANGLER_WADERS.get());
+        if (waders > 0 && h.moving > 0 && p.tickCount % 10 == 0) {
+            double r = (2 + 0.5 * waders) * radius(p);
+            for (var e : enemies(p, p.getBoundingBox().inflate(r)))
+                e.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 30 + 10 * waders, 1));
+            at(p.level(), p.getX(), p.getY(), p.getZ(), "particle minecraft:splash ~ ~ ~ 1 0 1 0 10 force");
+        }
+        if (h.dashTime > 0) {
+            h.dashTime--;
+            int legs = count(p, SPEAR_LEGS.get());
+            if (legs > 0) for (var e : enemies(p, p.getBoundingBox().inflate(1.3))) {
+                if (h.pierced.add(e.getUUID())) hits.add(new Hit(p, e, 8f * legs, 0));
+            }
+        }
+        if (!p.onGround() && !p.isInWater()) {
+            double drop = style(p).peak - p.getY();
+            if (drop > 1.5 && drop < 64 && count(p, MACE_HELM.get()) > 0)
+                h.impact = Math.max(h.impact, (float) Math.min(drop, 12));
+        }
+    }
+
+    private void sprintBonus(ServerPlayer p, int copies) {
+        stat(p, Attributes.MOVEMENT_SPEED, "kill_sprint", 0.35 * copies,
+                AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
     }
 
     private void applyStats(ServerPlayer p) {
         comboStats(p);
         var flat = AttributeModifier.Operation.ADD_VALUE;
-        var scaled = AttributeModifier.Operation.ADD_MULTIPLIED_BASE;
         stat(p, Attributes.MAX_HEALTH, "guard_health", running && hero(p).role == Role.GUARD ? 8 : 0, flat);
-        stat(p, Attributes.ARMOR, "gear_armor", gearBonus(p, Gear::armor), flat);
-        stat(p, Attributes.MAX_HEALTH, "gear_health", gearBonus(p, Gear::health), flat);
-        stat(p, Attributes.MOVEMENT_SPEED, "gear_speed", Math.min(gearBonus(p, Gear::speed), 0.8), scaled);
-        stat(p, Attributes.ATTACK_SPEED, "gear_attack", gearBonus(p, Gear::attackSpeed), scaled);
-        stat(p, Attributes.JUMP_STRENGTH, "gear_jump", Math.min(gearBonus(p, Gear::jump), 0.6), scaled);
+        stat(p, Attributes.ARMOR, "gear_armor", 5 * count(p, GUARD_PLATE.get()), flat);
+        stat(p, Attributes.MAX_HEALTH, "gear_health", 4 * count(p, GUARD_HELM.get()), flat);
+        sprintBonus(p, hero(p).sprintTime > 0 ? count(p, CHOP_BOOTS.get()) : 0);
+        stat(p, Attributes.MOVEMENT_SPEED, "lead_clock", Math.pow(0.8, count(p, CLOCK.get())) - 1,
+                AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
         var percent = AttributeModifier.Operation.ADD_MULTIPLIED_BASE;
         stat(p, Attributes.ATTACK_SPEED, "bee", 0.15 * count(p, BEE.get()), percent);
 
@@ -2767,8 +2825,17 @@ public class Gz {
         }
         if (event.getEntity() instanceof ServerPlayer victim
                 && event.getSource().getEntity() instanceof LivingEntity attacker && foe(attacker)) {
+            int robe = count(victim, STORM_ROBE.get());
+            if (robe > 0 && hero(victim).waveWait == 0) {
+                hero(victim).waveWait = 40;
+                for (var enemy : enemies(victim, victim.getBoundingBox().inflate(5 * radius(victim)))) {
+                    hits.add(new Hit(victim, enemy, 6f * robe, 1));
+                    at(victim.level(), enemy.getX(), enemy.getY(), enemy.getZ(),
+                            "particle minecraft:electric_spark ~ ~1 ~ 0.3 0.4 0.3 0.1 16 force");
+                }
+            }
             int thorns = count(victim, THORNS.get());
-            if (thorns > 0) hits.add(new Hit(victim, attacker, 4f * thorns, 1));
+            if (thorns > 0) hits.add(new Hit(victim, attacker, 4f * thorns * (1 + 0.5f * count(victim, GUARD_PLATE.get())), 1));
             return;
         }
         if (!(event.getSource().getEntity() instanceof ServerPlayer p)) return;
@@ -2792,13 +2859,17 @@ public class Gz {
             b.time = 80;
         }
 
-        int battery = (hero(p).role == Role.STORM ? 2 : 0) + count(p, BATTERY.get()) + count(p, STORM_CROWN.get());
+        int battery = (hero(p).role == Role.STORM ? 2 : 0) + count(p, BATTERY.get()) + Math.min(1, count(p, STORM_CROWN.get()));
         if (depth < 3 && battery > 0 && p.getRandom().nextFloat() < Math.min(0.1f * battery * luck(p), 0.8f)) {
-            level.getEntitiesOfClass(LivingEntity.class, target.getBoundingBox().inflate(5 * radius(p)),
-                    e -> e != target && foe(e) && e.isAlive()).stream().limit(3).forEach(e -> {
-                hits.add(new Hit(p, e, 5, depth + 1));
+            int crown = count(p, STORM_CROWN.get());
+            var chain = enemies(p, target.getBoundingBox().inflate(5 * radius(p))).stream()
+                    .filter(e -> e != target).sorted(java.util.Comparator.comparingDouble(target::distanceToSqr))
+                    .limit(3 + Math.min(3, crown)).toList();
+            int bounce = 0;
+            for (var e : chain) {
+                hits.add(new Hit(p, e, 5 + (++bounce) * 2f * crown, depth + 1));
                 at(level, e.getX(), e.getY() + 1, e.getZ(), "particle minecraft:electric_spark ~ ~ ~ 0.3 0.6 0.3 0.1 30 force");
-            });
+            }
         }
     }
 
@@ -2821,6 +2892,7 @@ public class Gz {
             if (!h.target().isAlive() || h.player().isRemoved() || inDome(h.player())) continue;
             float damage = h.damage() * (1 + 0.12f * count(h.player(), FLINT.get()));
             damage *= crit(h.player());
+            if (h.depth() == 0) damage *= glassPower(h.player());
             if (wound(h.player(), h.target(), damage, h.depth()) && h.depth() == 0) addCombo(h.player(), 1);
             procs(h.player(), h.target(), h.depth());
         }
@@ -2867,6 +2939,11 @@ public class Gz {
         if (foe(event.getEntity()) && by != null) {
             ServerPlayer killer = by;
             addCombo(killer, 2);
+            int boots = count(killer, CHOP_BOOTS.get());
+            if (running && boots > 0) {
+                hero(killer).sprintTime = 60;
+                sprintBonus(killer, boots);
+            }
             // добивание вплотную лечит
             feed(killer, killer.distanceToSqr(event.getEntity()) < 16);
             if (this.event == 4 && running && ++eventProgress >= eventGoal) win(killer);
@@ -2943,15 +3020,19 @@ public class Gz {
         if (!running || st.comboDelay > 0) return;
         st.comboDelay = 10;
         st.combo += points;
-        st.timer = 70;
+        st.timer = comboWindow(p);
         comboStats(p);
         sendState(p);
+    }
+
+    private int comboWindow(ServerPlayer p) {
+        return 70 + 20 * count(p, GUARD_HELM.get());
     }
 
     private void sendState(ServerPlayer p) {
         Style st = style(p);
         PacketDistributor.sendToPlayer(p, new StatePayload(List.of(running ? 1 : 0, ticks / 20, stage,
-                Math.max(nextChest, 0) / 20, bossAlive ? -1 : Math.max(nextBoss, 0) / 20, st.combo, st.timer,
+                Math.max(nextChest, 0) / 20, bossAlive ? -1 : Math.max(nextBoss, 0) / 20, st.combo, (st.timer * 70 + comboWindow(p) - 1) / comboWindow(p),
                 event, eventTime / 20, eventProgress, eventGoal, eventPos.getX(), eventPos.getZ(),
                 grind(p)[0], grind(p)[1], due.getOrDefault(p.getUUID(), 0),
                 hero(p).role == null ? -1 : hero(p).role.ordinal(), (hero(p).cooldown + 19) / 20,
@@ -3000,8 +3081,15 @@ public class Gz {
         }
 
         if (direct != null && reflected.contains(direct.getUUID())) multiplier *= 4;
-        multiplier += (float) gearBonus(p, Gear::damage);
-        if (direct == p && count(p, CHOP_CHEST.get()) > 0) p.heal(0.4f * count(p, CHOP_CHEST.get()));
+        if (direct == p && p.getHealth() < p.getMaxHealth() / 2)
+            multiplier += 0.5f * count(p, CHOP_CHEST.get());
+        if (p.distanceToSqr(target) >= 9 && p.distanceToSqr(target) <= 36)
+            multiplier += 0.4f * count(p, SPEAR_CUIRASS.get());
+        if (h.impact > 0) {
+            event.setNewDamage(event.getNewDamage() + h.impact * count(p, MACE_HELM.get()));
+            h.impact = 0;
+        }
+        multiplier *= glassPower(p);
 
         event.setNewDamage(event.getNewDamage() * multiplier);
 
@@ -3020,7 +3108,18 @@ public class Gz {
             if (running && hero(p).role == Role.GUARD) event.setNewDamage(event.getNewDamage() * 0.85f);
             int count = count(p, SHIELD.get());
             if (count > 0) event.setNewDamage(event.getNewDamage() * (float) Math.pow(0.92, count));
-            event.setNewDamage(event.getNewDamage() * (float) Math.pow(0.92, count(p, GUARD_SHIELD.get())));
+            if (event.getSource().getDirectEntity() instanceof Projectile
+                    && event.getSource().getEntity() instanceof LivingEntity shooter && foe(shooter)) {
+                int shield = count(p, GUARD_SHIELD.get());
+                if (shield > 0) {
+                    float reflectedDamage = event.getNewDamage() * (float) (1 - Math.pow(0.5, shield));
+                    event.setNewDamage(event.getNewDamage() - reflectedDamage);
+                    hits.add(new Hit(p, shooter, reflectedDamage, 1));
+                }
+            }
+            if (p.onGround() && p.isCrouching())
+                event.setNewDamage(event.getNewDamage() * (float) Math.pow(0.75, count(p, GUARD_LEGS.get())));
+            event.setNewDamage(event.getNewDamage() * (1 + 0.35f * count(p, GLASS.get())));
 
         }
     }
@@ -3067,6 +3166,10 @@ public class Gz {
             if (st.dodgeCooldown == 0) {
                 st.dodge = 10;
                 st.dodgeCooldown = 20;
+                if (running) {
+                    hero(p).dashTime = 10;
+                    hero(p).pierced.clear();
+                }
             }
             return;
         }
@@ -3119,6 +3222,13 @@ public class Gz {
             // у булавы высоту падения не сбрасываем: от неё зависит удар
             p.resetFallDistance();
             if (p.onGround()) land(p);
+        }
+        int boots = count(p, MACE_BOOTS.get());
+        if (running && boots > 0 && p.onGround() && st.peak - p.getY() >= 2) {
+            for (var e : enemies(p, p.getBoundingBox().inflate(3 * radius(p)))) {
+                e.push(0, 0.55 + 0.15 * boots, 0);
+                e.needsSync = true;
+            }
         }
         st.peak = p.onGround() || p.isInWater() || p.getAbilities().flying ? p.getY() : Math.max(st.peak, p.getY());
     }
@@ -3224,7 +3334,10 @@ public class Gz {
             e.push(dx / length * 1.6, 0.8, dz / length * 1.6);
         }
         level.setBlockAndUpdate(t, CACHE.get().defaultBlockState());
-        caches.put(t, roll(level));
+            int[] cards = roll(level);
+            if (level.getRandom().nextFloat() < 0.18f)
+                cards[level.getRandom().nextInt(3)] = index(level.getRandom().nextBoolean() ? GLASS.get() : CLOCK.get());
+            caches.put(t, cards);
         beaconLevels.add(level);
     }
 
@@ -3304,7 +3417,13 @@ public class Gz {
         if (!p.blockPosition().closerThan(pos, 8)) return;
         int[] offer = caches.remove(pos);
         if (offer == null) return; // тайник уже забрал друг
+        int hats = count(p, ANGLER_HAT.get());
         grant(p, offer[choice]);
+        if (hats > 0 && p.getRandom().nextFloat() < 1 - Math.pow(0.8, hats)) {
+            due.merge(p.getUUID(), 1, Integer::sum);
+            p.sendSystemMessage(Component.literal("Панама рыбака — дополнительный выбор!"));
+            offerReward(p);
+        }
         p.level().removeBlock(pos, false);
         at(p.level(), pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
                 "particle minecraft:totem_of_undying ~ ~ ~ 0.3 0.3 0.3 0.4 40");
@@ -3314,7 +3433,7 @@ public class Gz {
         owned.computeIfAbsent(p.getUUID(), k -> new int[ARTIFACTS.size()])[id]++;
         applyStats(p);
         sync(p);
-        p.sendSystemMessage(Component.literal("+ ").append(new ItemStack(ARTIFACTS.get(id).get()).getHoverName()));
+        p.sendSystemMessage(Component.literal("+ ").append(artifactName(ARTIFACTS.get(id).get())));
     }
 
     private void offerReward(ServerPlayer p) {
@@ -3455,7 +3574,9 @@ public class Gz {
             for (LivingEntity e : r.level.getEntitiesOfClass(LivingEntity.class,
                     new AABB(r.x, r.y, r.z, r.x, r.y, r.z).inflate(2.5 * radius(r.owner)),
                     e -> foe(e) && e.isAlive())) {
-                hits.add(new Hit(r.owner, e, r.damage, 0));
+                if (r.spit) e.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 60, 0));
+                float amount = r.gem ? r.damage * (1 + Math.min(style(r.owner).combo, 100) * 0.02f) : r.damage;
+                hits.add(new Hit(r.owner, e, amount, 0));
             }
         }
     }

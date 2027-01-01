@@ -31,7 +31,7 @@ class TradeScreen extends Screen {
             Button buy = addRenderableWidget(Button.builder(Component.literal("Купить: " + data.get(3 + i * 2)), button -> {
                 ClientPacketDistributor.sendToServer(new MovePayload(200 + slot));
                 onClose();
-            }).bounds(cardX(i) + 5, height / 2 + 48, 90, 20).build());
+            }).bounds(cardX(i) + 5, height / 2 + 81, 90, 20).build());
             buy.active = data.get(1) >= data.get(3 + i * 2);
         }
     }
@@ -39,13 +39,13 @@ class TradeScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         super.extractRenderState(g, mouseX, mouseY, partialTick);
-        g.centeredText(font, title, width / 2, height / 2 - 86, 0xFFFFDD55);
-        g.centeredText(font, "Твой лут стоит: " + data.get(1), width / 2, height / 2 - 74, 0xFF55FF55);
+        g.centeredText(font, title, width / 2, height / 2 - 106, 0xFFFFDD55);
+        g.centeredText(font, "Твой лут стоит: " + data.get(1), width / 2, height / 2 - 94, 0xFF55FF55);
         for (int i = 0; i < 3; i++) {
             int id = data.get(2 + i * 2);
             int x = cardX(i);
-            int y = height / 2 - 60;
-            g.fill(x, y, x + 100, y + 104, 0xC0302010);
+            int y = height / 2 - 80;
+            g.fill(x, y, x + 100, y + 157, 0xC0302010);
             if (id < 0) {
                 g.centeredText(font, "Продано", x + 50, y + 48, 0xFF888888);
                 continue;
@@ -53,9 +53,12 @@ class TradeScreen extends Screen {
             Item item = Gz.ARTIFACTS.get(id).get();
             ItemStack stack = new ItemStack(item);
             g.item(stack, x + 42, y + 8);
-            int line = y + 30;
+            var tier = Gz.tier(item);
+            g.fill(x, y, x + 100, y + 2, tier.color);
+            g.centeredText(font, tier.label().getString(), x + 50, y + 28, tier.color);
+            int line = y + 42;
             for (String text : GzHud.wrap(font, stack.getHoverName().getString(), 92)) {
-                g.centeredText(font, text, x + 50, line, 0xFFFFDD55);
+                g.centeredText(font, text, x + 50, line, Gz.tier(item).color);
                 line += 10;
             }
             line += 4;
