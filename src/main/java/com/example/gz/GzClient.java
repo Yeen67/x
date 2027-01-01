@@ -25,6 +25,8 @@ public class GzClient {
             new KeyMapping("key.gz.ability", InputConstants.KEY_R, KeyMapping.Category.MOVEMENT);
     private static final KeyMapping UPGRADE =
             new KeyMapping("key.gz.upgrade", InputConstants.KEY_G, KeyMapping.Category.MOVEMENT);
+    private static final KeyMapping SHELTER =
+            new KeyMapping("key.gz.dome", InputConstants.KEY_H, KeyMapping.Category.MOVEMENT);
     private static final KeyMapping DASH =
             new KeyMapping("key.gz.dash", InputConstants.KEY_V, KeyMapping.Category.MOVEMENT);
 
@@ -41,6 +43,7 @@ public class GzClient {
             e.register(DASH);
             e.register(ABILITY);
             e.register(UPGRADE);
+            e.register(SHELTER);
         });
         NeoForge.EVENT_BUS.addListener(this::tick);
 
@@ -106,6 +109,7 @@ public class GzClient {
         int max = 2 + count(p, Gz.SCARF.get()) + (GzHud.state.get(16) == 1 ? 1 : 0);
         maxCharges = max;
         while (UPGRADE.consumeClick()) ClientPacketDistributor.sendToServer(new MovePayload(41));
+        while (SHELTER.consumeClick()) ClientPacketDistributor.sendToServer(new MovePayload(43));
         while (ABILITY.consumeClick()) ClientPacketDistributor.sendToServer(new MovePayload(40));
         if (charges < max && ++recharge >= 40 * Math.max(0.4, 1 - 0.1 * count(p, Gz.FLYWHEEL.get()))) {
             charges++;

@@ -80,5 +80,8 @@
   "item.gz.time_flywheel": "Time Flywheel",
   "item.gz.time_flywheel.desc": "-10% to all cooldowns (max -60%)",
   "item.gz.cloud_feather": "Cloud Feather",
-  "item.gz.cloud_feather.desc": "+1 mid-air jump"
+  "item.gz.cloud_feather.desc": "+1 mid-air jump",
+  "item.gz.arc_coil": "Arc Coil",
+  "item.gz.arc_coil.desc": "25% chance per stack to chain lightning on hit",
+  "key.gz.dome": "Shelter dome"
 }

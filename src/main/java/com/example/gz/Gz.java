@@ -1,6 +1,10 @@
 package com.example.gz;
 
 import net.minecraft.commands.Commands;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.TamableAnimal;
@@ -176,10 +180,20 @@ public class Gz {
     }
     private final Map<LivingEntity, Bar> bars = new HashMap<>();
 
+    static final DeferredItem<Item> CHAIN = ITEMS.registerSimpleItem("arc_coil");
+
+    // купол-убежище
+    private static final int DOME = 5;
+    private final Map<BlockPos, BlockState> domeBlocks = new java.util.LinkedHashMap<>();
+    private BlockPos domePos;
+    private ServerLevel domeLevel;
+    private boolean domeEntered;
+    private int domeCooldown;
+
     static final List<DeferredItem<Item>> ARTIFACTS = List.of(BEE, BATTERY, LEECH, BOOTS, CANDLE,
             SOLES, HEEL, RAM, ANCHOR, SCARF, FLINT, EYE, POWDER, THORNS, HEART, SANDALS, COIN, SEAL,
             ROCKETS, FANG, VIAL, WARD, MAGNET, GLASS, SHIELD, BLEED,
-            ANVIL, HIVE, DRONE, WOLF, HORNS, AURA, LENS, CLOVER, SIGIL, FLYWHEEL, FEATHER);
+            ANVIL, HIVE, DRONE, WOLF, HORNS, AURA, LENS, CLOVER, SIGIL, FLYWHEEL, FEATHER, CHAIN);
 
     static int index(Item item) {
         for (int i = 0; i < ARTIFACTS.size(); i++) {
@@ -283,6 +297,7 @@ public class Gz {
             endEvent();
             clearPets();
             clearBars();
+            removeDome(false);
             clearCaches(e.getServer());
         });
         modBus.addListener((RegisterPayloadHandlersEvent e) -> {
@@ -1003,7 +1018,7 @@ public class Gz {
         }
         int total = 0;
         for (int n : owned.getOrDefault(p.getUUID(), new int[0])) total += n;
-        double health = 30 + 4 * total;
+        double health = 40 + 8 * total + 15 * hero(p).level;
         if (wolf == null || wolf.level() != p.level()) {
             if (wolf != null) wolf.discard();
             wolf = create(p.level(), "wolf", p.getX() + 1, p.getY(), p.getZ(), "gz_pet");
@@ -1014,9 +1029,10 @@ public class Gz {
             wolf.setHealth((float) health);
         }
         if (p.tickCount % 20 != 0) return;
-        base(wolf, Attributes.SCALE, Math.min(1 + 0.07 * hero(p).level, 2.5));
+        base(wolf, Attributes.SCALE, Math.min(1.2 + 0.15 * hero(p).level, 4.0));
         base(wolf, Attributes.MAX_HEALTH, health);
-        base(wolf, Attributes.ATTACK_DAMAGE, (4 + 0.8 * total) * count(p, WOLF.get()));
+        base(wolf, Attributes.ATTACK_DAMAGE, (6 + 1.5 * total + 2.5 * hero(p).level) * count(p, WOLF.get()));
+        base(wolf, Attributes.MOVEMENT_SPEED, 0.38);
         if (wolf.distanceToSqr(p) > 400) wolf.teleportTo(p.getX(), p.getY(), p.getZ());
         LivingEntity target = wolf.getTarget();
         if (target == null || !target.isAlive()) {
@@ -1037,8 +1053,20 @@ public class Gz {
             it.remove();
             run(level.getServer(), "kill @e[tag=" + a.tag + "]");
             at(level, x, y, z, "playsound minecraft:block.anvil.land player @a ~ ~ ~ 1 1");
-            if (a.target.isAlive()) {
-                hits.add(new Hit(a.player, a.target, 14 + 6 * count(a.player, ANVIL.get()), 2));
+            double reach = 4 * radius(a.player);
+            float damage = 14 + 6 * count(a.player, ANVIL.get());
+            for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class,
+                    new AABB(x, y, z, x, y, z).inflate(reach), t -> t instanceof Enemy && t.isAlive())) {
+                double dx = e.getX() - x, dz = e.getZ() - z;
+                double length = Math.max(Math.hypot(dx, dz), 0.4);
+                hits.add(new Hit(a.player, e, e == a.target ? damage : damage * 0.6f, 2));
+                e.push(dx / length * 0.8, 0.5, dz / length * 0.8);
+            }
+            at(level, x, y + 0.2, z, "particle minecraft:explosion ~ ~ ~ 1 0.1 1 0 6 force");
+            for (int i = 0; i < 32; i++) {
+                double angle = i * Math.PI / 16;
+                at(level, x + Math.cos(angle) * reach, y + 0.2, z + Math.sin(angle) * reach,
+                        "particle minecraft:cloud ~ ~ ~ 0.1 0.1 0.1 0.02 3 force");
             }
         }
     }
@@ -1086,6 +1114,138 @@ public class Gz {
         }
     }
 
+    private void chain(ServerPlayer p, LivingEntity from, int coils) {
+        ServerLevel level = p.level();
+        java.util.Set<LivingEntity> visited = new java.util.HashSet<>();
+        visited.add(from);
+        LivingEntity last = from;
+        for (int jump = 0; jump < 3 + coils; jump++) {
+            LivingEntity here = last;
+            LivingEntity next = level.getEntitiesOfClass(LivingEntity.class, here.getBoundingBox().inflate(7 * radius(p)),
+                            e -> e instanceof Enemy && e.isAlive() && !visited.contains(e)).stream()
+                    .min(java.util.Comparator.comparingDouble(here::distanceToSqr)).orElse(null);
+            if (next == null) break;
+            for (int i = 0; i <= 8; i++) {
+                double t = i / 8.0;
+                at(level, here.getX() + (next.getX() - here.getX()) * t, here.getY() + 1 + (next.getY() - here.getY()) * t,
+                        here.getZ() + (next.getZ() - here.getZ()) * t,
+                        "particle minecraft:electric_spark ~ ~ ~ 0.05 0.05 0.05 0 3 force");
+            }
+            hits.add(new Hit(p, next, 6 + 2 * coils, 1));
+            visited.add(next);
+            last = next;
+        }
+        if (last != from) {
+            at(level, from.getX(), from.getY(), from.getZ(),
+                    "playsound minecraft:entity.lightning_bolt.impact player @a ~ ~ ~ 0.5 1.8");
+        }
+    }
+
+    private boolean inDome(ServerPlayer p) {
+        return domePos != null && p.level() == domeLevel && p.blockPosition().closerThan(domePos, DOME);
+    }
+
+    private void domeSet(BlockPos pos, BlockState state) {
+        if (domeLevel.getBlockEntity(pos) != null && !domeBlocks.containsKey(pos)) return; // чужие сундуки не трогаем
+        domeBlocks.putIfAbsent(pos.immutable(), domeLevel.getBlockState(pos));
+        domeLevel.setBlock(pos, state, 18);
+    }
+
+    private void buildDome(ServerPlayer p) {
+        String refuse = null;
+        boolean arena = (quest == 1 && p.level() == p.level().getServer().overworld()
+                || quest >= 3 && p.level().dimensionType().hasCeiling())
+                && Math.hypot(p.getX() - questPos.getX(), p.getZ() - questPos.getZ()) < 60;
+        if (!running) refuse = "Купол доступен только во время забега";
+        else if (domePos != null) refuse = "Купол уже стоит";
+        else if (domeCooldown > 0) refuse = "Купол восстанавливается: " + domeCooldown / 20 + " с";
+        else if (arena) refuse = "Слишком близко к арене";
+        else if (!p.onGround()) refuse = "Встаньте на землю";
+        if (refuse != null) {
+            p.sendSystemMessage(Component.literal(refuse));
+            return;
+        }
+        domeLevel = p.level();
+        domePos = p.blockPosition().immutable();
+        domeEntered = false;
+        BlockState glass = BuiltInRegistries.BLOCK.getValue(Identifier.withDefaultNamespace("light_blue_stained_glass"))
+                .defaultBlockState();
+        for (int x = -DOME; x <= DOME; x++) {
+            for (int z = -DOME; z <= DOME; z++) {
+                if (Math.hypot(x, z) <= DOME + 0.5) {
+                    BlockPos floor = domePos.offset(x, -1, z);
+                    var under = domeLevel.getBlockState(floor);
+                    if (under.isAir() || !under.getFluidState().isEmpty()) domeSet(floor, Blocks.OAK_PLANKS.defaultBlockState());
+                }
+                for (int y = 0; y <= DOME; y++) {
+                    double d = Math.sqrt(x * x + y * y + z * z);
+                    if (d > DOME + 0.5) continue;
+                    boolean door = x == 0 && z < 0 && y < 2;
+                    domeSet(domePos.offset(x, y, z), d > DOME - 0.5 && !door ? glass : Blocks.AIR.defaultBlockState());
+                }
+            }
+        }
+        if (!domeLevel.dimensionType().hasCeiling()) { // в аду кровати взрываются
+            BlockState bed = BuiltInRegistries.BLOCK.getValue(Identifier.withDefaultNamespace("red_bed"))
+                    .defaultBlockState().setValue(BedBlock.FACING, Direction.SOUTH);
+            for (int x : new int[]{-2, 2}) {
+                domeSet(domePos.offset(x, 0, 1), bed.setValue(BedBlock.PART, BedPart.FOOT));
+                domeSet(domePos.offset(x, 0, 2), bed.setValue(BedBlock.PART, BedPart.HEAD));
+            }
+        }
+        domeSet(domePos.offset(0, 0, 3), Blocks.CRAFTING_TABLE.defaultBlockState());
+        domeSet(domePos.offset(1, 0, 3), Blocks.CRAFTING_TABLE.defaultBlockState());
+        say(p.level().getServer(), p.getScoreboardName() + " поставил купол-убежище");
+    }
+
+    private void domeTick(List<ServerPlayer> players) {
+        if (domeCooldown > 0) domeCooldown--;
+        if (domePos == null) return;
+        boolean inside = false;
+        for (ServerPlayer p : players) {
+            if (!p.isAlive() || !inDome(p)) continue;
+            inside = true;
+            if (p.tickCount % 60 == 0) p.heal(1);
+        }
+        if (inside) domeEntered = true;
+        else if (domeEntered) {
+            removeDome(true);
+            return;
+        }
+        double keep = DOME + 2;
+        for (Mob mob : domeLevel.getEntitiesOfClass(Mob.class, new AABB(domePos).inflate(keep),
+                m -> m instanceof Enemy && m.isAlive())) {
+            double dx = mob.getX() - (domePos.getX() + 0.5), dz = mob.getZ() - (domePos.getZ() + 0.5);
+            double length = Math.hypot(dx, dz);
+            if (length >= keep) continue;
+            if (length < 0.1) {
+                dx = 1;
+                length = 1;
+            }
+            mob.getNavigation().stop();
+            mob.teleportTo(domePos.getX() + 0.5 + dx / length * keep, mob.getY(), domePos.getZ() + 0.5 + dz / length * keep);
+        }
+        for (Projectile shot : domeLevel.getEntitiesOfClass(Projectile.class, new AABB(domePos).inflate(DOME),
+                e -> !(e.getOwner() instanceof ServerPlayer))) {
+            shot.discard();
+        }
+    }
+
+    private void removeDome(boolean broken) {
+        if (domePos == null) return;
+        if (broken) {
+            at(domeLevel, domePos.getX() + 0.5, domePos.getY() + 2, domePos.getZ() + 0.5,
+                    "particle minecraft:block{block_state:\"minecraft:glass\"} ~ ~ ~ 3 2 3 0.1 300 force");
+            at(domeLevel, domePos.getX(), domePos.getY(), domePos.getZ(),
+                    "playsound minecraft:block.glass.break master @a ~ ~ ~ 3 0.6");
+            domeCooldown = 3600;
+            say(domeLevel.getServer(), "Купол треснул и рассыпался");
+        }
+        domeBlocks.forEach((pos, state) -> domeLevel.setBlock(pos, state, 18));
+        domeBlocks.clear();
+        domePos = null;
+    }
+
     private void spawnBoss(MinecraftServer s, ServerPlayer p) {
         bossAlive = true;
         int players = s.getPlayerList().getPlayers().size();
@@ -1105,6 +1265,8 @@ public class Gz {
         bleeding.clear();
         clearPets();
         clearBars();
+        removeDome(false);
+        domeCooldown = 0;
         run(s, "kill @e[tag=gz_pet]");
         quest = 0;
         endEvent();
@@ -1140,6 +1302,7 @@ public class Gz {
 
     // волна: сначала метки на земле, через 1,5 секунды выходят враги
     private void wave(MinecraftServer s, ServerPlayer p) {
+        if (inDome(p)) return;
         int minutes = ticks / 1200;
         int alive = p.level().getEntitiesOfClass(LivingEntity.class, p.getBoundingBox().inflate(48),
                 e -> e instanceof Enemy && e.isAlive()).size();
@@ -1188,6 +1351,7 @@ public class Gz {
         meteorTick();
         effectsTick();
         anvilTick();
+        domeTick(players);
         if (s.getTickCount() % 5 == 0) healthBars(players);
         if (victory) {
             victory = false;
@@ -1283,6 +1447,15 @@ public class Gz {
 
     // уклонение: во время рывка урон не проходит
     private void dodge(LivingIncomingDamageEvent event) {
+        var attacker = event.getSource().getEntity();
+        if (event.getEntity() instanceof ServerPlayer guest && attacker != null && inDome(guest)) {
+            event.setCanceled(true);
+            return;
+        }
+        if (attacker instanceof ServerPlayer shooter && event.getEntity() instanceof Enemy && inDome(shooter)) {
+            event.setCanceled(true);
+            return;
+        }
         // пчёл и дронов убить нельзя, волка можно
         if (event.getEntity().entityTags().contains("gz_pet") && !(event.getEntity() instanceof TamableAnimal)) {
             event.setCanceled(true);
@@ -1324,6 +1497,9 @@ public class Gz {
             b.time = 80;
         }
 
+        int coils = count(p, CHAIN.get());
+        if (depth == 0 && coils > 0 && p.getRandom().nextFloat() < 0.25f * coils * luck(p)) chain(p, target, coils);
+
         int battery = count(p, BATTERY.get()) + (classOf(p) == 2 ? 2 + up(p, 7) : 0);
         if (depth < 3 && battery > 0 && p.getRandom().nextFloat() < Math.min(0.1f * battery * luck(p), 0.8f)) {
             level.getEntitiesOfClass(LivingEntity.class, target.getBoundingBox().inflate(5 * radius(p)),
@@ -1349,7 +1525,7 @@ public class Gz {
         List<Hit> batch = new ArrayList<>(hits);
         hits.clear();
         for (Hit h : batch) {
-            if (!h.target().isAlive() || h.player().isRemoved()) continue;
+            if (!h.target().isAlive() || h.player().isRemoved() || inDome(h.player())) continue;
             float damage = h.damage() * (1 + 0.12f * count(h.player(), FLINT.get()));
             damage *= crit(h.player());
             addCombo(h.player(), 1);
@@ -1463,7 +1639,8 @@ public class Gz {
                 grind(p)[0], grind(p)[1], due.getOrDefault(p.getUUID(), 0),
                 classOf(p), (cooldowns.getOrDefault(p.getUUID(), 0) + 19) / 20,
                 hero(p).level, hero(p).xp, hero(p).need(), hero(p).points,
-                quest, charging ? questProgress / 20 : -1, questGoal / 20, questPos.getX(), questPos.getZ())));
+                quest, charging ? questProgress / 20 : -1, questGoal / 20, questPos.getX(), questPos.getZ(),
+                (domeCooldown + 19) / 20)));
     }
 
     // урон растёт от комбо и в прыжке
@@ -1500,6 +1677,10 @@ public class Gz {
     private void move(MovePayload payload, IPayloadContext context) {
         if (!(context.player() instanceof ServerPlayer p)) return;
         Style st = style(p);
+        if (payload.state() == 43) {
+            buildDome(p);
+            return;
+        }
         if (payload.state() == 42) { // прыжок в воздухе не копит урон от падения
             if (count(p, FEATHER.get()) > 0) p.resetFallDistance();
             return;
@@ -1652,7 +1833,7 @@ public class Gz {
     // три разных артефакта: чаще обычные, реже редкие и легендарные
     private int[] roll(ServerLevel level) {
         List<Item> common = List.of(LENS.get(), CLOVER.get(), BLEED.get(), FANG.get(), MAGNET.get(), SHIELD.get(), BEE.get(), BOOTS.get(), FLINT.get(), HEART.get(), SANDALS.get(), SOLES.get(), COIN.get());
-        List<Item> uncommon = List.of(FEATHER.get(), HIVE.get(), DRONE.get(), HORNS.get(), AURA.get(), SIGIL.get(), FLYWHEEL.get(), VIAL.get(), GLASS.get(), ROCKETS.get(), BATTERY.get(), LEECH.get(), EYE.get(), THORNS.get(), HEEL.get(), RAM.get(), SCARF.get());
+        List<Item> uncommon = List.of(CHAIN.get(), FEATHER.get(), HIVE.get(), DRONE.get(), HORNS.get(), AURA.get(), SIGIL.get(), FLYWHEEL.get(), VIAL.get(), GLASS.get(), ROCKETS.get(), BATTERY.get(), LEECH.get(), EYE.get(), THORNS.get(), HEEL.get(), RAM.get(), SCARF.get());
         List<Item> legendary = List.of(ANVIL.get(), WOLF.get(), WARD.get(), CANDLE.get(), POWDER.get(), SEAL.get(), ANCHOR.get());
         List<Integer> chosen = new ArrayList<>();
         while (chosen.size() < 3) {
