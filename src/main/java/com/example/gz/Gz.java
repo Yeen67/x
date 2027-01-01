@@ -143,7 +143,7 @@ public class Gz {
     static final DeferredItem<Item> AURA = ITEMS.registerSimpleItem("ember_aura");
     static final DeferredItem<Item> LENS = ITEMS.registerSimpleItem("wide_lens");
     static final DeferredItem<Item> CLOVER = ITEMS.registerSimpleItem("lucky_clover");
-    static final DeferredItem<Item> MARK = ITEMS.registerSimpleItem("crimson_mark");
+    static final DeferredItem<Item> SIGIL = ITEMS.registerSimpleItem("crimson_mark");
     static final DeferredItem<Item> FLYWHEEL = ITEMS.registerSimpleItem("time_flywheel");
 
     // помощники
@@ -169,7 +169,7 @@ public class Gz {
     static final List<DeferredItem<Item>> ARTIFACTS = List.of(BEE, BATTERY, LEECH, BOOTS, CANDLE,
             SOLES, HEEL, RAM, ANCHOR, SCARF, FLINT, EYE, POWDER, THORNS, HEART, SANDALS, COIN, SEAL,
             ROCKETS, FANG, VIAL, WARD, MAGNET, GLASS, SHIELD, BLEED,
-            ANVIL, HIVE, DRONE, WOLF, HORNS, AURA, LENS, CLOVER, MARK, FLYWHEEL);
+            ANVIL, HIVE, DRONE, WOLF, HORNS, AURA, LENS, CLOVER, SIGIL, FLYWHEEL);
 
     static int index(Item item) {
         for (int i = 0; i < ARTIFACTS.size(); i++) {
@@ -865,8 +865,8 @@ public class Gz {
     }
 
     private float crit(ServerPlayer p) {
-        float chance = (0.1f * count(p, EYE.get()) + 0.08f * count(p, MARK.get())) * luck(p);
-        return p.getRandom().nextFloat() < chance ? 2 + 0.25f * count(p, MARK.get()) : 1;
+        float chance = (0.1f * count(p, EYE.get()) + 0.08f * count(p, SIGIL.get())) * luck(p);
+        return p.getRandom().nextFloat() < chance ? 2 + 0.25f * count(p, SIGIL.get()) : 1;
     }
 
     private void clearPets() {
@@ -893,7 +893,6 @@ public class Gz {
             Mob mob = create(p.level(), type, p.getX(), p.getY() + 1, p.getZ(), "gz_pet");
             if (mob == null) break;
             mob.setNoAi(true);
-            mob.setInvulnerable(true);
             mob.setSilent(true);
             mob.setNoGravity(true);
             list.add(mob);
@@ -1212,6 +1211,11 @@ public class Gz {
 
     // уклонение: во время рывка урон не проходит
     private void dodge(LivingIncomingDamageEvent event) {
+        // пчёл и дронов убить нельзя, волка можно
+        if (event.getEntity().entityTags().contains("gz_pet") && !(event.getEntity() instanceof TamableAnimal)) {
+            event.setCanceled(true);
+            return;
+        }
         if (event.getEntity() instanceof ServerPlayer p && style(p).dodge > 0) event.setCanceled(true);
     }
 
@@ -1581,7 +1585,7 @@ public class Gz {
     // три разных артефакта: чаще обычные, реже редкие и легендарные
     private int[] roll(ServerLevel level) {
         List<Item> common = List.of(LENS.get(), CLOVER.get(), BLEED.get(), FANG.get(), MAGNET.get(), SHIELD.get(), BEE.get(), BOOTS.get(), FLINT.get(), HEART.get(), SANDALS.get(), SOLES.get(), COIN.get());
-        List<Item> uncommon = List.of(HIVE.get(), DRONE.get(), HORNS.get(), AURA.get(), MARK.get(), FLYWHEEL.get(), VIAL.get(), GLASS.get(), ROCKETS.get(), BATTERY.get(), LEECH.get(), EYE.get(), THORNS.get(), HEEL.get(), RAM.get(), SCARF.get());
+        List<Item> uncommon = List.of(HIVE.get(), DRONE.get(), HORNS.get(), AURA.get(), SIGIL.get(), FLYWHEEL.get(), VIAL.get(), GLASS.get(), ROCKETS.get(), BATTERY.get(), LEECH.get(), EYE.get(), THORNS.get(), HEEL.get(), RAM.get(), SCARF.get());
         List<Item> legendary = List.of(ANVIL.get(), WOLF.get(), WARD.get(), CANDLE.get(), POWDER.get(), SEAL.get(), ANCHOR.get());
         List<Integer> chosen = new ArrayList<>();
         while (chosen.size() < 3) {
