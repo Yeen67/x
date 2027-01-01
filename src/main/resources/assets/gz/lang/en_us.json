@@ -87,5 +87,7 @@
   "item.gz.home_potion": "Homeward Potion",
   "item.gz.home_potion.desc": "Teleports you to your bed or spawn",
   "item.gz.endless_pearl": "Endless Pearl",
-  "item.gz.endless_pearl.desc": "Never used up, but landing costs health"
+  "item.gz.endless_pearl.desc": "Never used up, but landing costs health",
+  "item.gz.llama_spit": "Llama Spit",
+  "item.gz.llama_spit.desc": "Automatically spits at nearby enemies"
 }

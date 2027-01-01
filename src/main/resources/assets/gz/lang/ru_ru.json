@@ -87,5 +87,7 @@
   "item.gz.home_potion": "Зелье возвращения",
   "item.gz.home_potion.desc": "Переносит к кровати или точке появления",
   "item.gz.endless_pearl": "Бесконечный жемчуг",
-  "item.gz.endless_pearl.desc": "Не тратится, но приземление отнимает здоровье"
+  "item.gz.endless_pearl.desc": "Не тратится, но приземление отнимает здоровье",
+  "item.gz.llama_spit": "Плевок ламы",
+  "item.gz.llama_spit.desc": "Ты сам плюёшься в ближайших врагов"
 }
