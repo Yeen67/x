@@ -110,7 +110,9 @@ public class Gz {
 
 
     private static class Hero {
-        int level, xp, points;
+        int level, xp, points, cooldown, strikes;
+        Role role;
+        boolean prompted, equipped;
 
         int[] offer;
 
@@ -519,7 +521,7 @@ public class Gz {
             clearCaches(e.getServer());
         });
         modBus.addListener((RegisterPayloadHandlersEvent e) -> {
-            var registrar = e.registrar("3");
+            var registrar = e.registrar("4");
             registrar.playToServer(MovePayload.TYPE, MovePayload.CODEC, this::move);
             registrar.playToClient(ItemsPayload.TYPE, ItemsPayload.CODEC);
 
@@ -538,7 +540,7 @@ public class Gz {
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(this::death);
         NeoForge.EVENT_BUS.addListener(this::damage);
-        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> { running = false; bossAlive = false; styles.clear(); owned.clear(); pending.clear(); meteors.clear(); caches.clear(); opened.clear(); offers.clear(); due.clear(); grinder.clear(); rockets.clear(); heroes.clear(); hits.clear(); bleeding.clear(); bees.clear(); drones.clear(); wolves.clear(); wolfDelay.clear(); anvils.clear(); stolen.clear(); chases.clear(); beaconLevels.clear(); builds.clear(); golems.clear(); shells.clear(); aegis.clear(); lobs.clear(); fuses.clear(); gunners.clear(); arrows.clear(); swings.clear(); rapper = null; board = null; bubble = null; herder = null; safeFall.clear(); bars.clear(); keeper = null; quest = 0; reflected.clear(); event = 0; });
+        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> { choosing = false; running = false; bossAlive = false; styles.clear(); owned.clear(); pending.clear(); meteors.clear(); caches.clear(); opened.clear(); offers.clear(); due.clear(); grinder.clear(); rockets.clear(); heroes.clear(); hits.clear(); bleeding.clear(); bees.clear(); drones.clear(); wolves.clear(); wolfDelay.clear(); anvils.clear(); stolen.clear(); chases.clear(); beaconLevels.clear(); builds.clear(); golems.clear(); shells.clear(); aegis.clear(); lobs.clear(); fuses.clear(); gunners.clear(); arrows.clear(); swings.clear(); rapper = null; board = null; bubble = null; herder = null; safeFall.clear(); bars.clear(); keeper = null; quest = 0; reflected.clear(); event = 0; });
     }
 
     private static void run(MinecraftServer server, String command) {
@@ -601,23 +603,148 @@ public class Gz {
     private static final String MARK = " ⚡";
 
     private final java.util.Set<UUID> reflected = new java.util.HashSet<>();
+    enum Role {
+        AXE("Рубака", Items.IRON_AXE, "Топор", "Каждый третий удар вблизи лечит на 2 ОЗ.", "Вихрь", "Урон и отбрасывание в радиусе 5 блоков.", 10),
+        BOW("Стрелок", Items.BOW, "Лук", "Стрелы наносят на 35% больше урона с 8 блоков.", "Залп", "По стреле в пять ближайших врагов.", 9),
+        STORM("Грозовед", Items.STONE_SWORD, "Клинок", "+20% к базовому шансу цепной молнии.", "Гроза", "Разряд по восьми целям в радиусе 12 блоков.", 14),
+        GUARD("Страж", Items.IRON_SWORD, "Меч", "+8 ОЗ и 15% защиты от урона.", "Оплот", "На 5 секунд защищает себя и союзников рядом.", 18),
+        SPEAR("Копейщик", Items.IRON_SPEAR, "Копьё", "+45% урона в ближнем бою с 3 блоков.", "Прорыв", "Рывок по взгляду и удар по врагам на пути.", 8),
+        MACE("Булавоносец", Items.MACE, "Булава", "+50% урона в ближнем бою в воздухе.", "Подброс", "Взлёт для удара с высоты без урона от падения.", 9),
+        FISHER("Рыбак", Items.TRIDENT, "Трезубец и удочка", "+30% к удаче для срабатывания эффектов.", "Невод", "Стягивает и замедляет врагов в радиусе 10 блоков.", 12);
+
+        final String title, kit, passive, skill, info;
+        final Item weapon;
+        final int seconds;
+
+        Role(String title, Item weapon, String kit, String passive, String skill, String info, int seconds) {
+            this.title = title;
+            this.weapon = weapon;
+            this.kit = kit;
+            this.passive = passive;
+            this.skill = skill;
+            this.info = info;
+            this.seconds = seconds;
+        }
+    }
+
+    private boolean choosing;
+    private int timeout;
+
     private void startRun(MinecraftServer s) {
-        var players = s.getPlayerList().getPlayers();
-        if (players.isEmpty()) return;
         if (running) stop(s, "Прошлый забег завершён");
         heroes.clear();
         swings.clear();
-        beginRun(s);
-        startQuest(players.get(0));
-        for (ServerPlayer p : players) {
-            removeKit(p);
-            give(p, gear(Items.STONE_SWORD, "Меч забега", 0));
-            give(p, multitool(p, 0));
-            give(p, new ItemStack(HOME.get(), 2));
-            applyStats(p);
-            sync(p);
-            p.setHealth(p.getMaxHealth());
+        var players = s.getPlayerList().getPlayers().stream().filter(p -> !p.isSpectator()).toList();
+        choosing = !players.isEmpty();
+        timeout = players.size() > 1 ? 900 : 0;
+        for (var p : players) showClasses(p);
+    }
+
+    private void showClasses(ServerPlayer p) {
+        hero(p).prompted = true;
+        PacketDistributor.sendToPlayer(p, new ChoicePayload(List.of(-3, choosing ? timeout : 0)));
+    }
+
+    private void chooseRole(ServerPlayer p, int id) {
+        if ((!choosing && !running) || p.isSpectator() || id < 0 || id >= Role.values().length) return;
+        Hero h = hero(p);
+        if (h.role != null) return;
+        h.role = Role.values()[id];
+        if (running) equip(p);
+        else p.sendSystemMessage(Component.literal(h.role.title + " выбран. Ждём остальных игроков."));
+    }
+
+    private void lobby(MinecraftServer s, List<ServerPlayer> players) {
+        var active = players.stream().filter(p -> !p.isSpectator()).toList();
+        if (active.isEmpty()) return;
+        for (var p : active) if (!hero(p).prompted) showClasses(p);
+        if (active.stream().anyMatch(p -> hero(p).role == null)) {
+            if (timeout == 0 || --timeout > 0) return;
+            for (var p : active) if (hero(p).role == null) {
+                hero(p).role = Role.AXE;
+                PacketDistributor.sendToPlayer(p, new ChoicePayload(List.of(-4)));
+            }
         }
+        choosing = false;
+        beginRun(s);
+        startQuest(active.get(0));
+        for (var p : active) equip(p);
+    }
+
+    private void equip(ServerPlayer p) {
+        Role role = hero(p).role;
+        hero(p).equipped = true;
+        removeKit(p);
+        give(p, gear(role.weapon, role.title + " — " + role.kit, 0));
+        if (role == Role.FISHER) give(p, gear(Items.FISHING_ROD, "Крюк", 0));
+        give(p, multitool(p, 0));
+        give(p, new ItemStack(HOME.get(), 2));
+        applyStats(p);
+        sync(p);
+        p.setHealth(p.getMaxHealth());
+        sendState(p);
+    }
+
+    private void ability(ServerPlayer p) {
+        Hero h = hero(p);
+        Role role = h.role;
+        if (!running || role == null || !p.isAlive() || p.isSpectator() || h.cooldown > 0) return;
+        double range = switch (role) {
+            case BOW -> 24;
+            case STORM -> 12;
+            case FISHER -> 10;
+            case SPEAR -> 7;
+            default -> 5;
+        };
+        var targets = enemies(p, p.getBoundingBox().inflate(range)).stream()
+                .filter(e -> !(e instanceof ServerPlayer) && !p.isAlliedTo(e)
+                        && p.distanceToSqr(e) <= range * range && p.hasLineOfSight(e))
+                .sorted(java.util.Comparator.comparingDouble(p::distanceToSqr)).toList();
+        if (targets.isEmpty() && (role == Role.AXE || role == Role.BOW || role == Role.STORM || role == Role.FISHER)) {
+            p.sendSystemMessage(Component.literal("Нет видимых врагов в радиусе " + (int) range));
+            return;
+        }
+        switch (role) {
+            case AXE -> {
+                for (var e : targets) {
+                    var v = e.position().subtract(p.position()).normalize();
+                    e.push(v.x, 0.4, v.z);
+                    hits.add(new Hit(p, e, 12, 0));
+                }
+            }
+            case BOW -> targets.stream().limit(5).forEach(e -> shootArrow(p, e));
+            case STORM -> targets.stream().limit(8).forEach(e -> {
+                hits.add(new Hit(p, e, 10, 0));
+                at(p.level(), e.getX(), e.getY() + 1, e.getZ(),
+                        "particle minecraft:electric_spark ~ ~ ~ 0.3 0.8 0.3 0.1 40 force");
+            });
+            case GUARD -> {
+                for (var ally : p.level().players()) {
+                    if (!ally.isSpectator() && p.distanceToSqr(ally) <= 64)
+                        ally.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, 100, 1));
+                }
+            }
+            case SPEAR -> {
+                Vec3 dir = p.getLookAngle();
+                launch(p, dir.scale(1.7).add(0, 0.2, 0));
+                for (var e : targets)
+                    if (e.getBoundingBox().inflate(1.2).clip(p.getEyePosition(), p.getEyePosition().add(dir.scale(7))).isPresent()
+                            || e.distanceTo(p) < 1.5) hits.add(new Hit(p, e, 15, 0));
+            }
+            case MACE -> launch(p, new Vec3(0, 1.15, 0));
+            case FISHER -> {
+                for (var e : targets) {
+                    Vec3 v = p.position().subtract(e.position()).normalize().scale(1.3);
+                    e.setDeltaMovement(v.x, 0.35, v.z);
+                    e.needsSync = true;
+                    e.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 60, 2));
+                    hits.add(new Hit(p, e, 7, 0));
+                }
+            }
+        }
+        h.cooldown = role.seconds * (20 - Math.min(8, h.level / 3));
+        at(p.level(), p.getX(), p.getY(), p.getZ(), "particle minecraft:crit ~ ~1 ~ 0.6 0.4 0.6 0.2 24 force");
+        sendState(p);
     }
 
     private void beginRun(MinecraftServer s) {
@@ -1084,7 +1211,7 @@ public class Gz {
     }
 
     private float luck(ServerPlayer p) {
-        return 1 + 0.2f * count(p, CLOVER.get()) + 0.1f * count(p, ANGLER_HAT.get());
+        return 1 + (hero(p).role == Role.FISHER ? 0.3f : 0) + 0.2f * count(p, CLOVER.get()) + 0.1f * count(p, ANGLER_HAT.get());
     }
 
     private float haste(ServerPlayer p) {
@@ -2075,7 +2202,9 @@ public class Gz {
     }
 
     private void stop(MinecraftServer s, String text) {
-        running = false; bossAlive = false;
+        choosing = false; running = false; bossAlive = false;
+        for (var player : s.getPlayerList().getPlayers())
+            PacketDistributor.sendToPlayer(player, new ChoicePayload(List.of(-4)));
         pending.clear();
         rockets.clear();
 
@@ -2263,7 +2392,14 @@ public class Gz {
         MinecraftServer s = event.getServer();
         List<ServerPlayer> players = s.getPlayerList().getPlayers();
 
+        if (choosing) lobby(s, players);
         for (ServerPlayer p : players) {
+            if (running && !p.isSpectator()) {
+                Hero h = hero(p);
+                if (h.role == null && !h.prompted) showClasses(p);
+                if (h.role != null && !h.equipped) equip(p);
+                if (h.cooldown > 0) h.cooldown--;
+            }
             absorb(p);
             if (s.getTickCount() % 20 == 0) {
                 applyStats(p);
@@ -2376,6 +2512,7 @@ public class Gz {
         comboStats(p);
         var flat = AttributeModifier.Operation.ADD_VALUE;
         var scaled = AttributeModifier.Operation.ADD_MULTIPLIED_BASE;
+        stat(p, Attributes.MAX_HEALTH, "guard_health", running && hero(p).role == Role.GUARD ? 8 : 0, flat);
         stat(p, Attributes.ARMOR, "gear_armor", gearBonus(p, Gear::armor), flat);
         stat(p, Attributes.MAX_HEALTH, "gear_health", gearBonus(p, Gear::health), flat);
         stat(p, Attributes.MOVEMENT_SPEED, "gear_speed", Math.min(gearBonus(p, Gear::speed), 0.8), scaled);
@@ -2500,7 +2637,7 @@ public class Gz {
             b.time = 80;
         }
 
-        int battery = count(p, BATTERY.get()) + count(p, STORM_CROWN.get());
+        int battery = (hero(p).role == Role.STORM ? 2 : 0) + count(p, BATTERY.get()) + count(p, STORM_CROWN.get());
         if (depth < 3 && battery > 0 && p.getRandom().nextFloat() < Math.min(0.1f * battery * luck(p), 0.8f)) {
             level.getEntitiesOfClass(LivingEntity.class, target.getBoundingBox().inflate(5 * radius(p)),
                     e -> e != target && foe(e) && e.isAlive()).stream().limit(3).forEach(e -> {
@@ -2660,7 +2797,7 @@ public class Gz {
                 Math.max(nextChest, 0) / 20, bossAlive ? -1 : Math.max(nextBoss, 0) / 20, st.combo, st.timer,
                 event, eventTime / 20, eventProgress, eventGoal, eventPos.getX(), eventPos.getZ(),
                 grind(p)[0], grind(p)[1], due.getOrDefault(p.getUUID(), 0),
-                -1, 0, // reserved
+                hero(p).role == null ? -1 : hero(p).role.ordinal(), (hero(p).cooldown + 19) / 20,
                 hero(p).level, hero(p).xp, hero(p).need(), hero(p).points,
                 quest, charging ? questProgress / 20 : -1, questGoal / 20, questPos.getX(), questPos.getZ(),
                 (domeCooldown + 19) / 20,
@@ -2687,6 +2824,14 @@ public class Gz {
         if (!p.onGround()) multiplier += 0.25f;
 
         var direct = event.getSource().getDirectEntity();
+        Hero h = hero(p);
+        if (running && direct == p) {
+            if (h.role == Role.AXE && ++h.strikes % 3 == 0) p.heal(2);
+            if (h.role == Role.SPEAR && p.distanceTo(target) >= 3) multiplier += 0.45f;
+            if (h.role == Role.MACE && !p.onGround()) multiplier += 0.5f;
+        }
+        if (running && h.role == Role.BOW && direct instanceof Projectile
+                && kind(direct).equals("arrow") && p.distanceTo(target) >= 8) multiplier += 0.35f;
         if (p.getMainHandItem().is(Items.MACE) && direct == p) {
             multiplier += 0.05f * totalArtifacts(p);
             double fall = style(p).peak - p.getY();
@@ -2715,6 +2860,7 @@ public class Gz {
 
     private void shield(LivingDamageEvent.Pre event) {
         if (event.getEntity() instanceof ServerPlayer p) {
+            if (running && hero(p).role == Role.GUARD) event.setNewDamage(event.getNewDamage() * 0.85f);
             int count = count(p, SHIELD.get());
             if (count > 0) event.setNewDamage(event.getNewDamage() * (float) Math.pow(0.92, count));
             event.setNewDamage(event.getNewDamage() * (float) Math.pow(0.92, count(p, GUARD_SHIELD.get())));
@@ -2746,10 +2892,12 @@ public class Gz {
             return;
         }
         if (payload.state() == 41) {
-            offerUpgrades(p);
+            if ((choosing || running) && hero(p).role == null) showClasses(p);
+            else offerUpgrades(p);
             return;
         }
-        if (payload.state() >= 30) return;
+        if (payload.state() == 40) { ability(p); return; }
+        if (payload.state() >= 30) { chooseRole(p, payload.state() - 30); return; }
         if (payload.state() == 20) {
             grindCarried(p);
             return;

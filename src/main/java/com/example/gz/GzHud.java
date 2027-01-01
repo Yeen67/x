@@ -149,6 +149,12 @@ final class GzHud {
         if (state.get(0) == 0) return;
         Minecraft mc = Minecraft.getInstance();
         int y = g.guiHeight() - 36;
+        if (state.get(16) >= 0) {
+            var role = Gz.Role.values()[state.get(16)];
+            int cd = state.get(17);
+            g.text(mc.font, role.title + "  [R] " + role.skill + (cd > 0 ? " " + cd + " с" : " ✓"),
+                    6, y - 12, cd > 0 ? 0xFFBBBBBB : 0xFF66FFCC);
+        }
         String text = "Уровень " + state.get(18) + (state.get(21) > 0 ? "  [G] прокачка: " + state.get(21) : "");
         g.text(mc.font, text, 6, y, state.get(21) > 0 ? 0xFF55FF55 : 0xFFFFFFFF);
         g.fill(6, y + 12, 106, y + 18, 0xFF222222);

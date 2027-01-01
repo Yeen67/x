@@ -22,6 +22,8 @@ public class GzClient {
     private static final KeyMapping SLIDE =
             new KeyMapping("key.gz.slide", InputConstants.KEY_C, KeyMapping.Category.MOVEMENT);
 
+    private static final KeyMapping ABILITY =
+            new KeyMapping("Умение класса", InputConstants.KEY_R, KeyMapping.Category.MOVEMENT);
     private static final KeyMapping UPGRADE =
             new KeyMapping("key.gz.upgrade", InputConstants.KEY_G, KeyMapping.Category.MOVEMENT);
     private static final KeyMapping SHELTER =
@@ -42,6 +44,7 @@ public class GzClient {
             e.register(DASH);
 
             e.register(UPGRADE);
+            e.register(ABILITY);
             e.register(SHELTER);
         });
         NeoForge.EVENT_BUS.addListener(this::tick);
@@ -52,12 +55,18 @@ public class GzClient {
             e.register(ItemsPayload.TYPE, (payload, context) -> items = payload.counts());
 
             e.register(StatePayload.TYPE, (payload, context) -> GzHud.state = payload.counts());
-            e.register(ChoicePayload.TYPE, (payload, context) ->
-                    Minecraft.getInstance().gui.setScreen(
-
-                    payload.counts().get(0) == -2 ? new TradeScreen(payload.counts())
-                    : payload.counts().get(0) < 0 ? new UpgradeScreen(payload.counts())
-                    : new ChoiceScreen(payload.counts())));
+            e.register(ChoicePayload.TYPE, (payload, context) -> {
+                var mc = Minecraft.getInstance();
+                var data = payload.counts();
+                int type = data.get(0);
+                if (type == -4) {
+                    if (mc.gui.screen() instanceof ClassScreen) mc.gui.setScreen(null);
+                    return;
+                }
+                mc.gui.setScreen(type == -3 ? new ClassScreen(data.get(1))
+                        : type == -2 ? new TradeScreen(data)
+                        : type == -1 ? new UpgradeScreen(data) : new ChoiceScreen(data));
+            });
         });
 
         GzHud.register(modBus);
@@ -117,6 +126,10 @@ public class GzClient {
         // рывок
         int max = 2 + count(p, Gz.SCARF.get());
         maxCharges = max;
+        while (ABILITY.consumeClick()) {
+            if (mc.gui.screen() == null && GzHud.state.get(16) >= 0)
+                ClientPacketDistributor.sendToServer(new MovePayload(40));
+        }
         while (UPGRADE.consumeClick()) ClientPacketDistributor.sendToServer(new MovePayload(41));
         while (SHELTER.consumeClick()) ClientPacketDistributor.sendToServer(new MovePayload(43));
 
