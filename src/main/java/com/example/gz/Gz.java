@@ -715,7 +715,8 @@ public class Gz {
             LivingEntity target = nearest(p, spear ? 4.8 : 3.6);
             if (target == null) return;
             p.attack(target);
-            p.swing(InteractionHand.MAIN_HAND, true);
+            var animation = held.get(DataComponents.SWING_ANIMATION);
+            if (animation != null) p.swing(InteractionHand.MAIN_HAND, animation, true);
             swings.put(p.getUUID(), Math.max(4, (int) Math.ceil(p.getCurrentItemAttackStrengthDelay())));
         }
     }

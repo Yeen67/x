@@ -33,8 +33,8 @@ class ChoiceScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g) {
-        super.extractRenderState(g);
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+        super.extractRenderState(g, mouseX, mouseY, partialTick);
         g.centeredText(font, title, width / 2, height / 2 - 76, 0xFFFFDD55);
         for (int i = 0; i < offer.size(); i++) {
             Item item = Gz.ARTIFACTS.get(offer.get(i)).get();

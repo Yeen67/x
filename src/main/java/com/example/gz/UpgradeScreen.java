@@ -37,8 +37,8 @@ class UpgradeScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g) {
-        super.extractRenderState(g);
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+        super.extractRenderState(g, mouseX, mouseY, partialTick);
         g.centeredText(font, title, width / 2, height / 2 - 62, 0xFF55FF55);
 
         for (int i = 0; i < options(); i++) {
