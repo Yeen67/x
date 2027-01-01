@@ -1704,7 +1704,9 @@ public class Gz {
             double length = Math.max(Math.hypot(dx, dz), 0.1);
             if (e instanceof ServerPlayer p) p.hurtServer(level, level.damageSources().mobAttack(golem), 7);
             e.push(dx / length * 1.9, 0.9, dz / length * 1.9);
-            e.hurtMarked = true;
+            if (e instanceof ServerPlayer p) { // иначе клиент игрока не почувствует отбрасывание
+                p.connection.send(new net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket(p));
+            }
         }
     }
 
@@ -2047,15 +2049,6 @@ public class Gz {
         addCombo(p, 1);
         procs(p, event.getEntity(), 0);
 
-        // эхо удара: шанс второго удара растёт с комбо
-        int echo = count(p, ECHO.get());
-        if (echo > 0 && event.getEntity().isAlive() && p.getRandom().nextFloat()
-                < Math.min(0.006f * Math.min(style(p).combo, 100) * echo * luck(p), 0.8f)) {
-            LivingEntity target = event.getEntity();
-            hits.add(new Hit(p, target, event.getNewDamage(), 1));
-            at(p.level(), target.getX(), target.getY() + 1, target.getZ(),
-                    "particle minecraft:sweep_attack ~ ~ ~ 0.4 0.4 0.4 0 3 force");
-        }
     }
 
     private void procs(ServerPlayer p, LivingEntity target, int depth) {
@@ -2262,6 +2255,15 @@ public class Gz {
         if (id == 1 && direct instanceof Projectile) multiplier += 0.2f * up(p, 7);
         if (id == 0 && direct == p && up(p, 7) > 0) p.heal(0.3f * up(p, 7));
         event.setNewDamage(event.getNewDamage() * multiplier);
+
+        // эхо удара: шанс второго удара растёт с комбо
+        int echo = count(p, ECHO.get());
+        if (echo > 0 && p.getRandom().nextFloat()
+                < Math.min(0.006f * Math.min(style(p).combo, 100) * echo * luck(p), 0.8f)) {
+            hits.add(new Hit(p, target, event.getNewDamage(), 1));
+            at(p.level(), target.getX(), target.getY() + 1, target.getZ(),
+                    "particle minecraft:sweep_attack ~ ~ ~ 0.4 0.4 0.4 0 3 force");
+        }
     }
 
     private void shield(LivingDamageEvent.Pre event) {
