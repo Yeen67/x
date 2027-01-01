@@ -88,5 +88,6 @@
   "item.gz.frenzy_crown.desc": "Combo grants a chance of super crit",
   "item.gz.shotgun": "Shotgun",
   "item.gz.aegis": "Aegis",
-  "item.gz.aegis.desc": "Fully blocks one attack, then recharges for 30 s"
+  "item.gz.aegis.desc": "Fully blocks one attack, then recharges for 30 s",
+  "item.gz.skateboard": "Skateboard"
 }

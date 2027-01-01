@@ -88,5 +88,6 @@
   "item.gz.frenzy_crown.desc": "Комбо даёт шанс суперкрита",
   "item.gz.shotgun": "Дробовик",
   "item.gz.aegis": "Эгида",
-  "item.gz.aegis.desc": "Полностью гасит одну атаку, затем перезаряжается 30 с"
+  "item.gz.aegis.desc": "Полностью гасит одну атаку, затем перезаряжается 30 с",
+  "item.gz.skateboard": "Скейтборд"
 }

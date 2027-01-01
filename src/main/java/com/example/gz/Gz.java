@@ -358,6 +358,8 @@ public class Gz {
 
     static final DeferredItem<Item> AEGIS = ITEMS.registerSimpleItem("aegis");
 
+    static final DeferredItem<Item> SKATEBOARD = ITEMS.registerSimpleItem("skateboard");
+
     static final List<DeferredItem<Item>> ARTIFACTS = List.of(BEE, BATTERY, LEECH, BOOTS, CANDLE,
             HEEL, ANCHOR, SCARF, FLINT, POWDER, THORNS, HEART, SANDALS, COIN, SEAL,
             ROCKETS, FANG, WARD, MAGNET, SHIELD, BLEED,
@@ -490,6 +492,7 @@ public class Gz {
             var registrar = e.registrar("2");
             registrar.playToServer(MovePayload.TYPE, MovePayload.CODEC, this::move);
             registrar.playToClient(ItemsPayload.TYPE, ItemsPayload.CODEC);
+            registrar.playToClient(TargetsPayload.TYPE, TargetsPayload.CODEC);
             registrar.playToClient(StatePayload.TYPE, StatePayload.CODEC);
             registrar.playToClient(ChoicePayload.TYPE, ChoicePayload.CODEC);
         });
@@ -505,7 +508,7 @@ public class Gz {
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(this::death);
         NeoForge.EVENT_BUS.addListener(this::damage);
-        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> { running = false; bossAlive = false; styles.clear(); owned.clear(); pending.clear(); meteors.clear(); caches.clear(); opened.clear(); offers.clear(); due.clear(); grinder.clear(); rockets.clear(); classes.clear(); cooldowns.clear(); heroes.clear(); hits.clear(); bleeding.clear(); bees.clear(); drones.clear(); wolves.clear(); wolfDelay.clear(); anvils.clear(); stolen.clear(); chases.clear(); beaconLevels.clear(); builds.clear(); golems.clear(); shells.clear(); aegis.clear(); lobs.clear(); fuses.clear(); gunners.clear(); herder = null; fishes.clear(); safeFall.clear(); bars.clear(); keeper = null; quest = 0; reflected.clear(); choosing = false; event = 0; });
+        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> { running = false; bossAlive = false; styles.clear(); owned.clear(); pending.clear(); meteors.clear(); caches.clear(); opened.clear(); offers.clear(); due.clear(); grinder.clear(); rockets.clear(); classes.clear(); cooldowns.clear(); heroes.clear(); hits.clear(); bleeding.clear(); bees.clear(); drones.clear(); wolves.clear(); wolfDelay.clear(); anvils.clear(); stolen.clear(); chases.clear(); beaconLevels.clear(); builds.clear(); golems.clear(); shells.clear(); aegis.clear(); lobs.clear(); fuses.clear(); gunners.clear(); rapper = null; board = null; bubble = null; herder = null; fishes.clear(); safeFall.clear(); bars.clear(); keeper = null; quest = 0; reflected.clear(); choosing = false; event = 0; });
     }
 
     private static void run(MinecraftServer server, String command) {
@@ -549,6 +552,12 @@ public class Gz {
                 var online = c.getSource().getServer().getPlayerList().getPlayers();
                 if (!running || online.isEmpty()) return 0;
                 buildGolem(online.get(0));
+                return 1;
+            }))
+            .then(Commands.literal("skater").executes(c -> {
+                var online = c.getSource().getServer().getPlayerList().getPlayers();
+                if (!running || online.isEmpty() || rapper != null) return 0;
+                spawnRapper(online.get(0));
                 return 1;
             }))
             .then(Commands.literal("boss").executes(c -> {
@@ -601,6 +610,8 @@ public class Gz {
         stolen.clear(); builds.clear(); herder = null;
         nextHerder = 3600;
         nextGolem = 2000;
+        nextRapper = 2400;
+        removeRapper();
                 clearCaches(s);
                 endEvent();
                 offers.clear(); due.clear(); grinder.clear(); rockets.clear();
@@ -1791,6 +1802,112 @@ public class Gz {
         }
     }
 
+    private static final String[] RAP = {
+            "Йо! Я на доске, а ты пешком в тоске!",
+            "Уроки не сделал, зато сделал круг!",
+            "Мой флоу горячей, чем в аду утюг!",
+            "Ты машешь мечом, а я мимо - вжух!",
+            "Мама зовёт ужинать, но я ещё тут!",
+            "Рифма как крипер: бабах - и капут!",
+            "Двойка по алгебре, пятёрка по стилю!",
+            "Догони сначала, потом говори мне!",
+            "Кручусь вокруг, как спиннер в кармане!",
+            "Мой скейт быстрее твоих обещаний!",
+            "Золото в рюкзаке звенит: дзынь-дзынь!",
+            "Сменку забыл, но не скорость, аминь!"};
+
+    private Mob rapper;
+    private Entity board, bubble;
+    private Vec3 skateCenter;
+    private double skateAngle;
+    private int skateTime, nextRapper;
+
+    private void spawnRapper(ServerPlayer p) {
+        ServerLevel level = p.level();
+        rapper = create(level, "villager", p.getX() + 6, p.getY(), p.getZ(), "gz_mob");
+        if (rapper == null) return;
+        rapper.addTag("gz_rapper");
+        if (rapper instanceof net.minecraft.world.entity.AgeableMob child) child.setBaby(true);
+        rapper.setNoAi(true);
+        rapper.setCustomName(Component.literal("Школьник"));
+        rapper.setCustomNameVisible(true);
+        base(rapper, Attributes.MAX_HEALTH, 80 + 40 * stage);
+        rapper.setHealth(80 + 40 * stage);
+        board = display(level, "item_display", rapper.position());
+        bubble = display(level, "text_display", rapper.position());
+        if (board == null || bubble == null) return;
+        run(level.getServer(), "data merge entity " + board.getStringUUID()
+                + " {item:{id:\"gz:skateboard\",count:1},teleport_duration:2}");
+        run(level.getServer(), "ride " + bubble.getStringUUID() + " mount " + rapper.getStringUUID());
+        run(level.getServer(), "data merge entity " + bubble.getStringUUID()
+                + " {billboard:\"center\",line_width:150,background:-1,transformation:{translation:[0f,1.1f,0f],"
+                + "scale:[1f,1f,1f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f]}}");
+        skateCenter = p.position();
+        skateTime = 0;
+        say(level.getServer(), "Школьник выкатился читать рэп! Догоните его");
+    }
+
+    private Entity display(ServerLevel level, String type, Vec3 at) {
+        var entity = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.withDefaultNamespace(type))
+                .create(level, EntitySpawnReason.COMMAND);
+        if (entity == null) return null;
+        entity.snapTo(at.x, at.y, at.z, 0, 0);
+        entity.addTag("gz_pet");
+        level.addFreshEntity(entity);
+        return entity;
+    }
+
+    private void removeRapper() {
+        if (board != null) board.discard();
+        if (bubble != null) bubble.discard();
+        board = null;
+        bubble = null;
+        rapper = null;
+    }
+
+    // катается кругами; центр круга догоняет игрока с опозданием, а радиус то растёт, то сжимается
+    private void rapperTick(List<ServerPlayer> players) {
+        if (rapper == null) {
+            if (--nextRapper <= 0) {
+                ServerPlayer p = players.get(players.get(0).getRandom().nextInt(players.size()));
+                if (runMobs(p.level().getServer()).size() < LIMIT) spawnRapper(p);
+                nextRapper = 4800 + p.getRandom().nextInt(2400);
+            }
+            return;
+        }
+        if (!rapper.isAlive() || rapper.isRemoved()) {
+            removeRapper();
+            return;
+        }
+        ServerLevel level = (ServerLevel) rapper.level();
+        ServerPlayer p = players.stream().filter(o -> o.level() == level && o.isAlive() && !o.isSpectator() && !inDome(o))
+                .min(java.util.Comparator.comparingDouble(rapper::distanceToSqr)).orElse(null);
+        if (p == null) return;
+        skateTime++;
+        Vec3 lag = p.position().subtract(skateCenter);
+        skateCenter = lag.length() > 24 ? p.position() : skateCenter.add(lag.scale(0.04));
+        double radius = 4.5 + 2 * Math.sin(skateTime / 50.0);
+        skateAngle += 0.28 / radius;
+        double x = skateCenter.x + Math.cos(skateAngle) * radius;
+        double z = skateCenter.z + Math.sin(skateAngle) * radius;
+        int y = floorY(level, (int) Math.floor(x), (int) Math.floor(z), p.getBlockY());
+        float yaw = (float) Math.toDegrees(skateAngle);
+        rapper.setPos(x, y + 0.2, z);
+        rapper.setYRot(yaw);
+        rapper.setYBodyRot(yaw);
+        rapper.setYHeadRot(yaw);
+        if (board != null) {
+            board.setPos(x, y + 0.25, z);
+            board.setYRot(yaw);
+        }
+        if (skateTime % 60 == 1 && bubble != null) {
+            run(level.getServer(), "data merge entity " + bubble.getStringUUID() + " {text:{text:\""
+                    + RAP[rapper.getRandom().nextInt(RAP.length)] + "\",color:\"black\"}}");
+            at(level, x, y + 1, z, "particle minecraft:note ~ ~ ~ 0.5 0.4 0.5 1 6 force");
+            at(level, x, y, z, "playsound minecraft:entity.villager.ambient neutral @a ~ ~ ~ 1.5 1.6");
+        }
+    }
+
     private void spawnHerder(ServerPlayer p) {
         ServerLevel level = p.level();
         int x = (int) p.getX() + 10, z = (int) p.getZ() + 4;
@@ -2023,7 +2140,7 @@ public class Gz {
             ServerLevel level = p.level();
             for (Mob mob : level.getEntitiesOfClass(Mob.class, p.getBoundingBox().inflate(40),
                     m -> !(m instanceof Enemy) && m.isAlive() && m.entityTags().contains("gz_mob")
-                            && !m.entityTags().contains("gz_golem") && !m.entityTags().contains("gz_trader"))) {
+                            && !m.entityTags().contains("gz_golem") && !m.entityTags().contains("gz_trader") && !m.entityTags().contains("gz_rapper"))) {
                 if (!done.add(mob)) continue;
                 mob.getNavigation().moveTo(p, 1.4);
                 double distance = mob.distanceTo(p);
@@ -2076,6 +2193,7 @@ public class Gz {
         builds.forEach(Build::clear);
         builds.clear();
         chases.clear();
+        removeRapper();
         lobs.forEach(lob -> lob.egg.discard());
         lobs.clear();
         fuses.clear();
@@ -2177,7 +2295,7 @@ public class Gz {
                         -slow(), AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
             }
             // боссы и особые враги не исчезают
-            if (mob == keeper || mob == herder || mob.isVehicle() || mob.entityTags().contains("gz_trader") || name.equals(BOSS) || name.equals(GUARD)) continue;
+            if (mob == keeper || mob == herder || mob.isVehicle() || mob.entityTags().contains("gz_trader") || mob == rapper || name.equals(BOSS) || name.equals(GUARD)) continue;
             ServerPlayer near = players.stream().filter(p -> p.level() == mob.level() && p.isAlive())
                     .min(java.util.Comparator.comparingDouble(mob::distanceToSqr)).orElse(null);
             Chase chase = chases.computeIfAbsent(mob, k -> new Chase());
@@ -2268,10 +2386,17 @@ public class Gz {
         lobTick();
         fuseTick();
         if (running && !players.isEmpty()) gunnerTick(players);
+        if (running && !players.isEmpty()) rapperTick(players);
         if (running && !players.isEmpty()) golemTick(players);
         shellTick();
         domeTick(players);
         if (s.getTickCount() % 5 == 0) healthBars(players);
+        if (running && s.getTickCount() % 5 == 0) {
+            for (ServerPlayer p : players) {
+                PacketDistributor.sendToPlayer(p, new TargetsPayload(
+                        enemies(p, p.getBoundingBox().inflate(24)).stream().map(Entity::getId).toList()));
+            }
+        }
         if (victory) { // забег не кончается: эгиду надо успеть опробовать
             victory = false;
             quest = 0;
@@ -2383,6 +2508,15 @@ public class Gz {
 
     // уклонение: во время рывка урон не проходит
     private void dodge(LivingIncomingDamageEvent event) {
+        // школьника могут задеть только игроки и их помощники
+        if (event.getEntity().entityTags().contains("gz_rapper")) {
+            var source = event.getSource().getEntity();
+            if (source != null && !(source instanceof ServerPlayer) && !(source instanceof TamableAnimal)
+                    || event.getSource().is(net.minecraft.world.damagesource.DamageTypes.IN_WALL)) {
+                event.setCanceled(true);
+                return;
+            }
+        }
         // булавоносец не разбивается при падении
         if (event.getEntity() instanceof ServerPlayer faller && running && classOf(faller) == 5
                 && event.getSource().is(net.minecraft.tags.DamageTypeTags.IS_FALL)) {
@@ -2548,6 +2682,19 @@ public class Gz {
         }
         if (!running || !(foe(event.getEntity()))) return;
         dropXp(event.getEntity());
+        if (rapper != null && event.getEntity() == rapper && rapper.level() instanceof ServerLevel where) {
+            int left = 4 + where.getRandom().nextInt(13);
+            say(where.getServer(), "Школьник повержен и рассыпал золото: " + left);
+            while (left > 0) {
+                int part = Math.min(left, 1 + where.getRandom().nextInt(3));
+                ItemEntity gold = new ItemEntity(where, rapper.getX(), rapper.getY() + 0.5, rapper.getZ(),
+                        new ItemStack(Items.GOLD_INGOT, part));
+                gold.setGlowingTag(true);
+                where.addFreshEntity(gold);
+                left -= part;
+            }
+            removeRapper();
+        }
         if (event.getEntity() == herder) {
             ServerLevel where = (ServerLevel) herder.level();
             giveBack(where.getServer());

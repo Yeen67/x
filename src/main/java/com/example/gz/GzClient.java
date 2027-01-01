@@ -47,9 +47,12 @@ public class GzClient {
         });
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(RorCamera::offset);
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.RenderFrameEvent.Pre e) ->
+                AimAssist.frame(Minecraft.getInstance()));
 
         modBus.addListener((RegisterClientPayloadHandlersEvent e) -> {
             e.register(ItemsPayload.TYPE, (payload, context) -> items = payload.counts());
+            e.register(TargetsPayload.TYPE, (payload, context) -> AimAssist.ids = payload.ids());
             e.register(StatePayload.TYPE, (payload, context) -> GzHud.state = payload.counts());
             e.register(ChoicePayload.TYPE, (payload, context) ->
                     Minecraft.getInstance().gui.setScreen(
@@ -89,6 +92,7 @@ public class GzClient {
         if (mc.isPaused()) return;
         Music.tick(mc);
         RorCamera.tick(mc);
+        AimAssist.tick(mc);
 
         if (p.isSpectator() || p.getAbilities().flying || p.isInWater() || p.isPassenger() || !p.isAlive()) {
             setState(p, 0);
