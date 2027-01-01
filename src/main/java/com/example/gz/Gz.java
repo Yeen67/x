@@ -2960,12 +2960,6 @@ public class Gz {
                 "particle minecraft:totem_of_undying ~ ~ ~ 0.3 0.3 0.3 0.4 40");
     }
 
-    private static void give(ServerPlayer p, ItemStack stack) {
-        if (!p.getInventory().add(stack)) {
-            p.level().addFreshEntity(new ItemEntity(p.level(), p.getX(), p.getY() + 0.5, p.getZ(), stack));
-        }
-    }
-
     private void grant(ServerPlayer p, int id) {
         owned.computeIfAbsent(p.getUUID(), k -> new int[ARTIFACTS.size()])[id]++;
         applyStats(p);
