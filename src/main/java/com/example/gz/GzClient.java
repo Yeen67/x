@@ -53,6 +53,7 @@ public class GzClient {
             e.register(ChoicePayload.TYPE, (payload, context) ->
                     Minecraft.getInstance().gui.setScreen(
                     payload.counts().isEmpty() ? new ClassScreen()
+                    : payload.counts().get(0) == -2 ? new TradeScreen(payload.counts())
                     : payload.counts().get(0) < 0 ? new UpgradeScreen(payload.counts())
                     : new ChoiceScreen(payload.counts())));
         });

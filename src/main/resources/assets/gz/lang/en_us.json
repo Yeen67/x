@@ -85,5 +85,6 @@
   "item.gz.echo_strike": "Echo Strike",
   "item.gz.echo_strike.desc": "Combo grants a chance to hit twice",
   "item.gz.frenzy_crown": "Frenzy Crown",
-  "item.gz.frenzy_crown.desc": "Combo grants a chance of super crit"
+  "item.gz.frenzy_crown.desc": "Combo grants a chance of super crit",
+  "item.gz.shotgun": "Shotgun"
 }

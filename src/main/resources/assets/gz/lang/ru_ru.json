@@ -85,5 +85,6 @@
   "item.gz.echo_strike": "Эхо удара",
   "item.gz.echo_strike.desc": "Комбо даёт шанс второго удара",
   "item.gz.frenzy_crown": "Корона безумия",
-  "item.gz.frenzy_crown.desc": "Комбо даёт шанс суперкрита"
+  "item.gz.frenzy_crown.desc": "Комбо даёт шанс суперкрита",
+  "item.gz.shotgun": "Дробовик"
 }

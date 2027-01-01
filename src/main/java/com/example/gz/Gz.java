@@ -216,6 +216,97 @@ public class Gz {
     private final List<Build> builds = new ArrayList<>();
     private final Map<Mob, Golem> golems = new HashMap<>();
     private final List<Shell> shells = new ArrayList<>();
+    private final List<Lob> lobs = new ArrayList<>();
+    private final Map<Mob, Integer> fuses = new HashMap<>();
+
+    private static class Lob {
+        ServerLevel level;
+        Vec3 from, to;
+        ItemEntity egg;
+        int time;
+    }
+
+    private static String kind(Entity e) {
+        return BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath();
+    }
+
+    // яйцо летит навесом, а на земле заранее видно, куда оно упадёт
+    private void lob(ServerLevel level, Mob chicken, ServerPlayer target) {
+        Lob lob = new Lob();
+        lob.level = level;
+        lob.from = chicken.position().add(0, 0.8, 0);
+        lob.to = target.position();
+        lob.egg = new ItemEntity(level, lob.from.x, lob.from.y, lob.from.z, new ItemStack(Items.EGG));
+        lob.egg.setNeverPickUp();
+        lob.egg.setNoGravity(true);
+        lob.egg.addTag("gz_pet");
+        level.addFreshEntity(lob.egg);
+        lobs.add(lob);
+        at(level, chicken.getX(), chicken.getY(), chicken.getZ(), "playsound minecraft:entity.egg.throw hostile @a ~ ~ ~ 1.5 0.8");
+    }
+
+    private void lobTick() {
+        for (Iterator<Lob> it = lobs.iterator(); it.hasNext(); ) {
+            Lob lob = it.next();
+            double part = ++lob.time / 40.0;
+            Vec3 point = lob.from.lerp(lob.to, part).add(0, Math.sin(part * Math.PI) * 5, 0);
+            lob.egg.setDeltaMovement(point.subtract(lob.egg.position()));
+            lob.egg.setPos(point.x, point.y, point.z);
+            lob.egg.needsSync = true;
+            if (lob.time % 4 == 0) {
+                for (int i = 0; i < 12; i++) {
+                    double angle = i * Math.PI / 6;
+                    at(lob.level, lob.to.x + Math.cos(angle) * 1.6, lob.to.y + 0.15, lob.to.z + Math.sin(angle) * 1.6,
+                            "particle minecraft:flame ~ ~ ~ 0 0 0 0 1 force");
+                }
+            }
+            if (lob.time < 40) continue;
+            it.remove();
+            lob.egg.discard();
+            at(lob.level, lob.to.x, lob.to.y + 0.3, lob.to.z, "particle minecraft:item_snowball ~ ~ ~ 0.8 0.2 0.8 0.1 30 force");
+            at(lob.level, lob.to.x, lob.to.y + 0.3, lob.to.z, "particle minecraft:explosion ~ ~ ~ 0.3 0.1 0.3 0 2 force");
+            at(lob.level, lob.to.x, lob.to.y, lob.to.z, "playsound minecraft:entity.turtle.egg_break hostile @a ~ ~ ~ 2 1");
+            for (ServerPlayer p : lob.level.getServer().getPlayerList().getPlayers()) {
+                if (p.level() == lob.level && p.isAlive() && !inDome(p) && p.position().distanceTo(lob.to) < 1.8) {
+                    p.hurtServer(lob.level, lob.level.damageSources().magic(), 5);
+                }
+            }
+        }
+    }
+
+    // свинья раздувается и лопается; убитая тоже лопается, но без урона
+    private void fuseTick() {
+        for (var it = fuses.entrySet().iterator(); it.hasNext(); ) {
+            var entry = it.next();
+            Mob pig = entry.getKey();
+            ServerLevel level = (ServerLevel) pig.level();
+            int left = entry.getValue() - 1;
+            if (left > 0 && pig.isAlive()) {
+                entry.setValue(left);
+                if (left % 4 == 0) {
+                    at(level, pig.getX(), pig.getY() + 0.7, pig.getZ(), "particle minecraft:angry_villager ~ ~ ~ 0.5 0.4 0.5 0 4 force");
+                    at(level, pig.getX(), pig.getY() + 0.5, pig.getZ(), "particle minecraft:flame ~ ~ ~ 0.4 0.3 0.4 0.03 10 force");
+                }
+                continue;
+            }
+            it.remove();
+            boolean boom = pig.isAlive();
+            double x = pig.getX(), y = pig.getY() + 0.5, z = pig.getZ();
+            at(level, x, y, z, "particle minecraft:explosion_emitter ~ ~ ~ 0 0 0 0 1 force");
+            at(level, x, y, z, "particle minecraft:flame ~ ~ ~ 0.3 0.3 0.3 0.35 80 force");
+            at(level, x, y, z, "particle minecraft:large_smoke ~ ~ ~ 0.8 0.5 0.8 0.08 50 force");
+            at(level, x, y, z, "particle minecraft:damage_indicator ~ ~ ~ 1 0.6 1 0.2 30 force");
+            at(level, x, y, z, "particle minecraft:firework ~ ~ ~ 0.2 0.2 0.2 0.25 50 force");
+            at(level, x, y, z, "playsound minecraft:entity.generic.explode hostile @a ~ ~ ~ 2 1.3");
+            at(level, x, y, z, "playsound minecraft:entity.pig.death hostile @a ~ ~ ~ 2 0.7");
+            for (ServerPlayer p : level.getServer().getPlayerList().getPlayers()) {
+                if (p.level() != level || !p.isAlive() || inDome(p) || p.distanceTo(pig) > 4.5) continue;
+                p.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 60, 0));
+                if (boom) p.hurtServer(level, level.damageSources().magic(), 5);
+            }
+            pig.discard();
+        }
+    }
 
     private record Stolen(UUID owner, int item) {}
 
@@ -254,6 +345,8 @@ public class Gz {
     private static Supplier<SoundEvent> sound(String name) {
         return SOUNDS.register(name, () -> SoundEvent.createVariableRangeEvent(Identifier.fromNamespaceAndPath("gz", name)));
     }
+
+    static final DeferredItem<Item> SHOTGUN = ITEMS.registerSimpleItem("shotgun");
 
     static final List<DeferredItem<Item>> ARTIFACTS = List.of(BEE, BATTERY, LEECH, BOOTS, CANDLE,
             HEEL, ANCHOR, SCARF, FLINT, POWDER, THORNS, HEART, SANDALS, COIN, SEAL,
@@ -343,6 +436,7 @@ public class Gz {
     private static class Style {
         int combo, timer, slideTicks, dodge, dodgeCooldown;
         int move; // 0 ничего, 1 подкат, 2 удар вниз
+        double peak; // высшая точка полёта
     }
 
     private final Map<UUID, Style> styles = new HashMap<>();
@@ -360,6 +454,7 @@ public class Gz {
         BLOCKS.register(modBus);
         SOUNDS.register(modBus);
         NeoForge.EVENT_BUS.addListener(this::openCache);
+        NeoForge.EVENT_BUS.addListener(this::talk);
         NeoForge.EVENT_BUS.addListener((ServerStoppingEvent e) -> {
             if (running) run(e.getServer(), "gamerule natural_health_regeneration true");
             endEvent();
@@ -388,7 +483,7 @@ public class Gz {
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(this::death);
         NeoForge.EVENT_BUS.addListener(this::damage);
-        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> { running = false; bossAlive = false; styles.clear(); owned.clear(); pending.clear(); meteors.clear(); caches.clear(); opened.clear(); offers.clear(); due.clear(); grinder.clear(); rockets.clear(); classes.clear(); cooldowns.clear(); heroes.clear(); hits.clear(); bleeding.clear(); bees.clear(); drones.clear(); wolves.clear(); wolfDelay.clear(); anvils.clear(); stolen.clear(); chases.clear(); beaconLevels.clear(); builds.clear(); golems.clear(); shells.clear(); herder = null; fishes.clear(); safeFall.clear(); bars.clear(); keeper = null; quest = 0; reflected.clear(); choosing = false; event = 0; });
+        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> { running = false; bossAlive = false; styles.clear(); owned.clear(); pending.clear(); meteors.clear(); caches.clear(); opened.clear(); offers.clear(); due.clear(); grinder.clear(); rockets.clear(); classes.clear(); cooldowns.clear(); heroes.clear(); hits.clear(); bleeding.clear(); bees.clear(); drones.clear(); wolves.clear(); wolfDelay.clear(); anvils.clear(); stolen.clear(); chases.clear(); beaconLevels.clear(); builds.clear(); golems.clear(); shells.clear(); lobs.clear(); fuses.clear(); gunners.clear(); herder = null; fishes.clear(); safeFall.clear(); bars.clear(); keeper = null; quest = 0; reflected.clear(); choosing = false; event = 0; });
     }
 
     private static void run(MinecraftServer server, String command) {
@@ -1337,7 +1432,173 @@ public class Gz {
         }
         domeSet(domePos.offset(0, 0, 3), Blocks.CRAFTING_TABLE.defaultBlockState());
         domeSet(domePos.offset(1, 0, 3), Blocks.CRAFTING_TABLE.defaultBlockState());
+        openShop();
         say(p.level().getServer(), p.getScoreboardName() + " поставил купол-убежище");
+    }
+
+    private Mob trader;
+    private Entity robSign;
+    private BlockPos robPlate;
+    private int[] goods;
+    private final boolean[] sold = new boolean[3];
+    private final Map<Mob, Integer> gunners = new HashMap<>();
+
+    private void openShop() {
+        BlockPos at = domePos.offset(0, 0, 2);
+        trader = create(domeLevel, "wandering_trader", at.getX() + 0.5, at.getY(), at.getZ() + 0.5, "gz_pet");
+        if (trader == null) return;
+        trader.setNoAi(true);
+        trader.setCustomName(Component.literal("Торговец"));
+        trader.setCustomNameVisible(true);
+        goods = roll(domeLevel);
+        Arrays.fill(sold, false);
+
+        robPlate = domePos.offset(3, 0, -1);
+        domeSet(robPlate, BuiltInRegistries.BLOCK.getValue(Identifier.withDefaultNamespace("stone_pressure_plate"))
+                .defaultBlockState());
+        var sign = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.withDefaultNamespace("text_display"))
+                .create(domeLevel, EntitySpawnReason.COMMAND);
+        if (sign == null) return;
+        sign.snapTo(robPlate.getX() + 0.5, robPlate.getY() + 0.9, robPlate.getZ() + 0.5, 0, 0);
+        sign.addTag("gz_pet");
+        domeLevel.addFreshEntity(sign);
+        robSign = sign;
+        run(domeLevel.getServer(), "data merge entity " + sign.getStringUUID()
+                + " {billboard:\"center\",text:{text:\"ОГРАБИТЬ\",color:\"red\",bold:true}}");
+    }
+
+    private void closeShop() {
+        if (trader != null) trader.discard();
+        if (robSign != null) robSign.discard();
+        trader = null;
+        robSign = null;
+        robPlate = null;
+    }
+
+    private static int price(int id) {
+        Item item = ARTIFACTS.get(id).get();
+        return legendary().contains(item) ? 240 : uncommon().contains(item) ? 120 : 60;
+    }
+
+    private static int loot(ServerPlayer p) {
+        int total = 0;
+        for (int i = 0; i < 36; i++) total += value(p.getInventory().getItem(i));
+        return total;
+    }
+
+    // оплата лутом: сначала уходит самое дешёвое
+    private static void pay(ServerPlayer p, int price) {
+        var inventory = p.getInventory();
+        List<Integer> slots = new ArrayList<>();
+        for (int i = 0; i < 36; i++) if (value(inventory.getItem(i)) > 0) slots.add(i);
+        slots.sort(java.util.Comparator.comparingInt(i -> value(inventory.getItem(i).copyWithCount(1))));
+        for (int slot : slots) {
+            ItemStack stack = inventory.getItem(slot);
+            int take = 1;
+            while (take < stack.getCount() && value(stack.copyWithCount(take)) < price) take++;
+            price -= value(stack.copyWithCount(take));
+            stack.shrink(take);
+            if (price <= 0) return;
+        }
+    }
+
+    private void talk(PlayerInteractEvent.EntityInteract event) {
+        if (trader == null || event.getTarget() != trader) return;
+        event.setCanceled(true);
+        if (event.getEntity() instanceof ServerPlayer p) showShop(p);
+    }
+
+    private void showShop(ServerPlayer p) {
+        List<Integer> data = new ArrayList<>(List.of(-2, loot(p)));
+        for (int i = 0; i < 3; i++) {
+            data.add(sold[i] ? -1 : goods[i]);
+            data.add(price(goods[i]));
+        }
+        PacketDistributor.sendToPlayer(p, new ChoicePayload(data));
+    }
+
+    private void buy(ServerPlayer p, int slot) {
+        if (trader == null || slot < 0 || slot > 2 || sold[slot] || !inDome(p)) return;
+        int price = price(goods[slot]);
+        if (loot(p) < price) return;
+        pay(p, price);
+        sold[slot] = true;
+        grant(p, goods[slot]);
+        at(p.level(), p.getX(), p.getY(), p.getZ(), "playsound minecraft:entity.wandering_trader.yes neutral @a ~ ~ ~ 1 1");
+    }
+
+    // наступили на плиту: каждому по предмету, купол рушится, торговец берётся за дробовик
+    private void rob(List<ServerPlayer> players) {
+        ServerLevel level = domeLevel;
+        Vec3 spot = trader.position();
+        for (ServerPlayer p : players) {
+            if (p.isAlive() && inDome(p)) grant(p, goods[p.getRandom().nextInt(3)]);
+        }
+        removeDome(true);
+        Mob gunner = create(level, "wandering_trader", spot.x, spot.y, spot.z, "gz_mob");
+        if (gunner == null) return;
+        gunner.addTag("gz_trader");
+        gunner.removeAllGoals(goal -> true);
+        gunner.setCustomName(Component.literal("Разъярённый торговец"));
+        gunner.setCustomNameVisible(true);
+        base(gunner, Attributes.MAX_HEALTH, 120 + 60 * stage);
+        base(gunner, Attributes.MOVEMENT_SPEED, 0.33);
+        gunner.setHealth(120 + 60 * stage);
+        equip(gunner, EquipmentSlot.MAINHAND, SHOTGUN.get());
+        gunners.put(gunner, 60);
+        say(level.getServer(), "Ограбление! Торговец достаёт дробовик");
+        at(level, spot.x, spot.y, spot.z, "playsound minecraft:entity.wandering_trader.hurt hostile @a ~ ~ ~ 2 0.6");
+    }
+
+    private void gunnerTick(List<ServerPlayer> players) {
+        for (var it = gunners.entrySet().iterator(); it.hasNext(); ) {
+            var entry = it.next();
+            Mob gunner = entry.getKey();
+            if (!gunner.isAlive() || gunner.isRemoved()) {
+                it.remove();
+                continue;
+            }
+            ServerLevel level = (ServerLevel) gunner.level();
+            ServerPlayer target = players.stream()
+                    .filter(p -> p.level() == level && p.isAlive() && !p.isCreative() && !p.isSpectator() && !inDome(p))
+                    .min(java.util.Comparator.comparingDouble(gunner::distanceToSqr)).orElse(null);
+            if (target == null) continue;
+            gunner.getLookControl().setLookAt(target);
+            double distance = gunner.distanceTo(target);
+            if (ticks % 10 == 0) {
+                if (distance > 5) gunner.getNavigation().moveTo(target, 1.2);
+                else gunner.getNavigation().stop();
+            }
+            int wait = Math.max(entry.getValue() - 1, 0);
+            if (wait == 12 && distance < 14) { // щелчок затвора перед выстрелом
+                at(level, gunner.getX(), gunner.getY(), gunner.getZ(), "playsound minecraft:item.crossbow.loading_end hostile @a ~ ~ ~ 2 0.7");
+            }
+            if (wait == 0 && distance < 12 && gunner.hasLineOfSight(target)) {
+                shoot(level, gunner, target, distance);
+                wait = 55;
+            }
+            entry.setValue(wait);
+        }
+    }
+
+    private void shoot(ServerLevel level, Mob gunner, ServerPlayer target, double distance) {
+        Vec3 muzzle = gunner.position().add(0, 1.4, 0);
+        Vec3 aim = target.position().add(0, 1, 0).subtract(muzzle).normalize();
+        for (int pellet = 0; pellet < 7; pellet++) {
+            Vec3 way = aim.add((gunner.getRandom().nextFloat() - 0.5) * 0.35, (gunner.getRandom().nextFloat() - 0.5) * 0.2,
+                    (gunner.getRandom().nextFloat() - 0.5) * 0.35).normalize();
+            for (double d = 1; d < 10; d += 1.5) {
+                Vec3 point = muzzle.add(way.scale(d));
+                at(level, point.x, point.y, point.z, "particle minecraft:crit ~ ~ ~ 0 0 0 0 1 force");
+            }
+        }
+        Vec3 flash = muzzle.add(aim);
+        at(level, flash.x, flash.y, flash.z, "particle minecraft:flame ~ ~ ~ 0.2 0.2 0.2 0.05 25 force");
+        at(level, flash.x, flash.y, flash.z, "particle minecraft:smoke ~ ~ ~ 0.3 0.3 0.3 0.05 25 force");
+        at(level, muzzle.x, muzzle.y, muzzle.z, "playsound minecraft:entity.generic.explode hostile @a ~ ~ ~ 2 1.9");
+        target.hurtServer(level, level.damageSources().mobAttack(gunner), (float) Math.max(3, 13 - distance));
+        target.push(aim.x * 0.7, 0.3, aim.z * 0.7);
+        target.connection.send(new net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket(target));
     }
 
     private void domeTick(List<ServerPlayer> players) {
@@ -1352,6 +1613,11 @@ public class Gz {
         if (inside) domeEntered = true;
         else if (domeEntered) {
             removeDome(true);
+            return;
+        }
+        if (trader != null && players.stream().anyMatch(p -> p.level() == domeLevel && p.isAlive()
+                && !p.isSpectator() && p.blockPosition().equals(robPlate))) {
+            rob(players);
             return;
         }
         double keep = DOME + 2;
@@ -1383,6 +1649,7 @@ public class Gz {
             domeCooldown = 3600;
             say(domeLevel.getServer(), "Купол треснул и рассыпался");
         }
+        closeShop();
         domeBlocks.forEach((pos, state) -> domeLevel.setBlock(pos, state, 18));
         domeBlocks.clear();
         domePos = null;
@@ -1730,26 +1997,30 @@ public class Gz {
             ServerLevel level = p.level();
             for (Mob mob : level.getEntitiesOfClass(Mob.class, p.getBoundingBox().inflate(40),
                     m -> !(m instanceof Enemy) && m.isAlive() && m.entityTags().contains("gz_mob")
-                            && !m.entityTags().contains("gz_golem"))) {
+                            && !m.entityTags().contains("gz_golem") && !m.entityTags().contains("gz_trader"))) {
                 if (!done.add(mob)) continue;
                 mob.getNavigation().moveTo(p, 1.4);
                 double distance = mob.distanceTo(p);
                 if (distance < mob.getBbWidth() + 1.4 && ticks % 20 == 0) {
                     p.hurtServer(level, level.damageSources().mobAttack(mob), 3);
                 }
+                if (kind(mob).equals("pig") && distance < 3.5 && !fuses.containsKey(mob)) {
+                    fuses.put(mob, 20);
+                    at(level, mob.getX(), mob.getY(), mob.getZ(), "playsound minecraft:entity.creeper.primed hostile @a ~ ~ ~ 2 1.4");
+                }
+                // курица держит расстояние и стреляет издалека
+                if (kind(mob).equals("chicken") && distance < 10) mob.getNavigation().stop();
                 // особые приёмы раз в 4 секунды
                 if ((ticks / 10 + mob.getId()) % 8 != 0) continue;
                 String name = mob.getName().getString();
                 Vec3 way = p.position().subtract(mob.position()).normalize();
-                if (name.endsWith("курица") && distance < 16) { // залп яйцами
-                    p.hurtServer(level, level.damageSources().mobAttack(mob), 2);
-                    at(level, p.getX(), p.getY() + 1, p.getZ(), "particle minecraft:item_snowball ~ ~ ~ 0.3 0.3 0.3 0 20 force");
+                if (kind(mob).equals("chicken") && distance < 20) {
+                    lob(level, mob, p);
+                } else if (kind(mob).equals("pig")) {
+                    // свинья взрывается отдельно, когда подбежит
                 } else if (name.endsWith("овца") && distance < 10) { // сонная шерсть
                     p.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 60, 1));
                     at(level, p.getX(), p.getY() + 1, p.getZ(), "particle minecraft:cloud ~ ~ ~ 0.4 0.6 0.4 0 20 force");
-                } else if (name.endsWith("свинья") && distance < 8) { // взрывной хрюк
-                    at(level, mob.getX(), mob.getY() + 0.5, mob.getZ(), "particle minecraft:explosion ~ ~ ~ 1 0.5 1 0 5 force");
-                    if (distance < 4) p.hurtServer(level, level.damageSources().mobAttack(mob), 4);
                 } else if (distance < 14) { // рывок-таран
                     mob.push(way.x * 1.2 * (1 - slow()), 0.45, way.z * 1.2 * (1 - slow()));
                 }
@@ -1779,6 +2050,10 @@ public class Gz {
         builds.forEach(Build::clear);
         builds.clear();
         chases.clear();
+        lobs.forEach(lob -> lob.egg.discard());
+        lobs.clear();
+        fuses.clear();
+        gunners.clear();
         golems.clear();
         shells.clear();
         stolen.clear();
@@ -1853,7 +2128,7 @@ public class Gz {
                         -slow(), AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
             }
             // боссы и особые враги не исчезают
-            if (mob == keeper || mob == herder || mob.isVehicle() || name.equals(BOSS) || name.equals(GUARD)) continue;
+            if (mob == keeper || mob == herder || mob.isVehicle() || mob.entityTags().contains("gz_trader") || name.equals(BOSS) || name.equals(GUARD)) continue;
             ServerPlayer near = players.stream().filter(p -> p.level() == mob.level() && p.isAlive())
                     .min(java.util.Comparator.comparingDouble(mob::distanceToSqr)).orElse(null);
             Chase chase = chases.computeIfAbsent(mob, k -> new Chase());
@@ -1941,6 +2216,9 @@ public class Gz {
         fishTick();
         if (running && !players.isEmpty()) invaders(players);
         buildTick();
+        lobTick();
+        fuseTick();
+        if (running && !players.isEmpty()) gunnerTick(players);
         if (running && !players.isEmpty()) golemTick(players);
         shellTick();
         domeTick(players);
@@ -2051,6 +2329,12 @@ public class Gz {
 
     // уклонение: во время рывка урон не проходит
     private void dodge(LivingIncomingDamageEvent event) {
+        // булавоносец не разбивается при падении
+        if (event.getEntity() instanceof ServerPlayer faller && running && classOf(faller) == 5
+                && event.getSource().is(net.minecraft.tags.DamageTypeTags.IS_FALL)) {
+            event.setCanceled(true);
+            return;
+        }
         var attacker = event.getSource().getEntity();
         if (event.getEntity() instanceof ServerPlayer guest && attacker != null && inDome(guest)) {
             event.setCanceled(true);
@@ -2168,6 +2452,9 @@ public class Gz {
             return;
         }
 
+        if (event.getEntity() instanceof Mob pig && kind(pig).equals("pig") && pig.entityTags().contains("gz_mob")) {
+            fuses.put(pig, 1); // лопнет на следующем тике
+        }
         ServerPlayer by = event.getSource().getEntity() instanceof ServerPlayer direct ? direct : credit;
         if (by == null && event.getSource().getEntity() instanceof TamableAnimal pet
                 && pet.entityTags().contains("gz_pet") && pet.getOwner() instanceof ServerPlayer owner) by = owner;
@@ -2284,6 +2571,15 @@ public class Gz {
         if (id == 1 && direct instanceof Projectile) multiplier += 0.6f;
         if (id == 4 && direct == p && p.distanceTo(target) > 3) multiplier += 0.35f + 0.15f * up(p, 7);
         if (id == 5 && direct == p && !p.onGround()) multiplier += 0.5f + 0.2f * up(p, 7);
+        if (id == 5 && direct == p) {
+            multiplier += 0.05f * totalArtifacts(p);
+            double fall = style(p).peak - p.getY();
+            if (!p.onGround() && fall > 1.5) {
+                multiplier += 0.15f * (float) Math.min(fall, 20);
+                smash(p, fall, target);
+                style(p).peak = p.getY();
+            }
+        }
         if (id == 6 && direct == p) event.setNewDamage(event.getNewDamage() + 6 + 2 * up(p, 8));
         if (direct != null && reflected.contains(direct.getUUID())) multiplier *= 4;
         multiplier += 0.15f * up(p, 0) + 0.1f * up(p, 8);
@@ -2327,6 +2623,10 @@ public class Gz {
             if (count(p, FEATHER.get()) > 0) p.resetFallDistance();
             return;
         }
+        if (payload.state() >= 200) {
+            buy(p, payload.state() - 200);
+            return;
+        }
         if (payload.state() >= 50) {
             upgrade(p, payload.state() - 50);
             return;
@@ -2358,6 +2658,8 @@ public class Gz {
             }
             return;
         }
+        // клиент отменяет удар вниз сразу при касании земли - урон наносим здесь
+        if (st.move == 2 && payload.state() == 0 && !p.isInWater()) land(p);
         st.move = Math.max(0, Math.min(payload.state(), 2));
         st.slideTicks = 0;
         p.setForcedPose(st.move == 1 ? Pose.SWIMMING : null);
@@ -2376,7 +2678,7 @@ public class Gz {
         }
         if (safeFall.getOrDefault(p.getUUID(), 0) > 0) {
             safeFall.merge(p.getUUID(), -1, Integer::sum);
-            p.resetFallDistance();
+            if (classOf(p) != 5) p.resetFallDistance();
         }
         cooldowns.computeIfPresent(p.getUUID(), (k, v) -> v > 0 ? v - 1 : 0);
         if (classOf(p) == 1 && p.tickCount % 40 == 0 && !p.getInventory().hasAnyMatching(x -> x.is(Items.ARROW))) {
@@ -2402,14 +2704,49 @@ public class Gz {
                 }
             }
         } else if (st.move == 2) {
-            p.resetFallDistance();
-            if (p.onGround()) {
-                int anchors = count(p, ANCHOR.get());
-                hitAround(p, (3.5 + anchors) * radius(p), 6f + 4f * anchors);
-                run(s, "execute at " + p.getScoreboardName() + " run particle minecraft:explosion ~ ~0.2 ~ 1.5 0 1.5 0 12");
-                st.move = 0;
-            }
+            // у булавы высоту падения не сбрасываем: от неё зависит удар
+            if (classOf(p) != 5) p.resetFallDistance();
+            if (p.onGround()) land(p);
         }
+        st.peak = p.onGround() || p.isInWater() || p.getAbilities().flying ? p.getY() : Math.max(st.peak, p.getY());
+    }
+
+    private void land(ServerPlayer p) {
+        Style st = style(p);
+        if (classOf(p) == 5) {
+            smash(p, st.peak - p.getY(), null);
+        } else {
+            int anchors = count(p, ANCHOR.get());
+            hitAround(p, (3.5 + anchors) * radius(p), 6f + 4f * anchors);
+        }
+        at(p.level(), p.getX(), p.getY() + 0.2, p.getZ(), "particle minecraft:explosion ~ ~ ~ 1.5 0 1.5 0 12 force");
+        st.move = 0;
+        st.peak = p.getY();
+    }
+
+    private int totalArtifacts(ServerPlayer p) {
+        return Arrays.stream(owned.getOrDefault(p.getUUID(), new int[0])).sum();
+    }
+
+    // ударная волна булавы: чем выше падение и больше артефактов, тем сильнее
+    private void smash(ServerPlayer p, double fall, LivingEntity skip) {
+        ServerLevel level = p.level();
+        int anchors = count(p, ANCHOR.get());
+        double height = Math.max(0, Math.min(fall, 20));
+        float damage = (float) (8 + 4 * stage + 2.5 * height)
+                * (1 + 0.05f * totalArtifacts(p) + 0.25f * anchors + 0.15f * up(p, 7));
+        double r = (3.5 + anchors + height * 0.15) * radius(p);
+        for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, p.getBoundingBox().inflate(r),
+                t -> t != skip && foe(t) && t.isAlive())) {
+            hits.add(new Hit(p, e, damage, 0));
+            e.push(0, 0.5 + height * 0.03, 0);
+        }
+        for (int i = 0; i < 24; i++) {
+            double angle = i * Math.PI / 12;
+            at(level, p.getX() + Math.cos(angle) * r, p.getY() + 0.2, p.getZ() + Math.sin(angle) * r,
+                    "particle minecraft:cloud ~ ~ ~ 0.1 0.1 0.1 0.02 3 force");
+        }
+        at(level, p.getX(), p.getY(), p.getZ(), "playsound minecraft:item.mace.smash_ground_heavy player @a ~ ~ ~ 1.5 1");
     }
 
     private void hitAround(ServerPlayer p, double radius, float damage) {
@@ -2479,11 +2816,21 @@ public class Gz {
         beaconLevels.add(level);
     }
 
+    private static List<Item> common() {
+        return List.of(LENS.get(), CLOVER.get(), BLEED.get(), FANG.get(), MAGNET.get(), SHIELD.get(), BEE.get(), BOOTS.get(), FLINT.get(), HEART.get(), SANDALS.get(), COIN.get());
+    }
+
+    private static List<Item> uncommon() {
+        return List.of(FEATHER.get(), HIVE.get(), DRONE.get(), HORNS.get(), AURA.get(), SIGIL.get(), FLYWHEEL.get(), ROCKETS.get(), BATTERY.get(), LEECH.get(), THORNS.get(), HEEL.get(), SCARF.get(), METRONOME.get(), SNEAKERS.get(), ECHO.get(), FRENZY.get());
+    }
+
+    private static List<Item> legendary() {
+        return List.of(ANVIL.get(), WOLF.get(), WARD.get(), CANDLE.get(), POWDER.get(), SEAL.get(), ANCHOR.get());
+    }
+
     // три разных артефакта: чаще обычные, реже редкие и легендарные
     private int[] roll(ServerLevel level) {
-        List<Item> common = List.of(LENS.get(), CLOVER.get(), BLEED.get(), FANG.get(), MAGNET.get(), SHIELD.get(), BEE.get(), BOOTS.get(), FLINT.get(), HEART.get(), SANDALS.get(), COIN.get());
-        List<Item> uncommon = List.of(FEATHER.get(), HIVE.get(), DRONE.get(), HORNS.get(), AURA.get(), SIGIL.get(), FLYWHEEL.get(), ROCKETS.get(), BATTERY.get(), LEECH.get(), THORNS.get(), HEEL.get(), SCARF.get(), METRONOME.get(), SNEAKERS.get(), ECHO.get(), FRENZY.get());
-        List<Item> legendary = List.of(ANVIL.get(), WOLF.get(), WARD.get(), CANDLE.get(), POWDER.get(), SEAL.get(), ANCHOR.get());
+        List<Item> common = common(), uncommon = uncommon(), legendary = legendary();
         List<Integer> chosen = new ArrayList<>();
         while (chosen.size() < 3) {
             float r = level.getRandom().nextFloat();
