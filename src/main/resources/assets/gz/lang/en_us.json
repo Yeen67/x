@@ -60,7 +60,7 @@
   "item.gz.serrated_edge": "Serrated Edge",
   "item.gz.serrated_edge.desc": "15% bleed chance per stack on any hit",
   "item.gz.falling_anvil": "Sky Anvil",
-  "item.gz.falling_anvil.desc": "Chance to drop an anvil on the enemy",
+  "item.gz.falling_anvil.desc": "Anvils fall on enemies from the sky",
   "item.gz.guard_hive": "Guard Hive",
   "item.gz.guard_hive.desc": "Orbiting bees sting enemies",
   "item.gz.quiet_drone": "Quiet Drone",
@@ -78,5 +78,7 @@
   "item.gz.crimson_mark": "Crimson Mark",
   "item.gz.crimson_mark.desc": "+8% crit chance, +25% crit damage",
   "item.gz.time_flywheel": "Time Flywheel",
-  "item.gz.time_flywheel.desc": "-10% to all cooldowns (max -60%)"
+  "item.gz.time_flywheel.desc": "-10% to all cooldowns (max -60%)",
+  "item.gz.cloud_feather": "Cloud Feather",
+  "item.gz.cloud_feather.desc": "+1 mid-air jump"
 }

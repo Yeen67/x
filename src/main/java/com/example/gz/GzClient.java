@@ -30,7 +30,8 @@ public class GzClient {
 
     private int state; // 0 ничего, 1 подкат, 2 удар вниз
     private double speed, dirX, dirZ, lastY;
-    private boolean momentum, wasSlide;
+    private boolean momentum, wasSlide, wasJump, wasGround = true;
+    private int airJumps;
     static int charges = 2, maxCharges = 2;
     private int recharge;
 
@@ -84,6 +85,18 @@ public class GzClient {
             momentum = false;
             return;
         }
+
+        // прыжки в воздухе
+        boolean jump = mc.options.keyJump.isDown();
+        if (p.onGround()) airJumps = count(p, Gz.FEATHER.get());
+        else if (jump && !wasJump && !wasGround && airJumps > 0) {
+            airJumps--;
+            Vec3 v = p.getDeltaMovement();
+            p.setDeltaMovement(v.x, 0.55, v.z);
+            ClientPacketDistributor.sendToServer(new MovePayload(42));
+        }
+        wasJump = jump;
+        wasGround = p.onGround();
 
         boolean down = SLIDE.isDown();
         boolean pressed = down && !wasSlide;
