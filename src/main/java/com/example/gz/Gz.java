@@ -1,6 +1,9 @@
 package com.example.gz;
 
 import net.minecraft.commands.Commands;
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.BedBlock;
@@ -194,6 +197,20 @@ public class Gz {
     static final DeferredItem<Item> HOME = ITEMS.registerSimpleItem("home_potion");
     static final DeferredItem<Item> PEARL = ITEMS.registerSimpleItem("endless_pearl");
 
+    // боевые рыбки рыбака
+    private static class Fish {
+        final ServerPlayer owner;
+        final Mob mob;
+        int time = 240;
+
+        Fish(ServerPlayer owner, Mob mob) {
+            this.owner = owner;
+            this.mob = mob;
+        }
+    }
+    private final List<Fish> fishes = new ArrayList<>();
+    private final Map<UUID, Integer> safeFall = new HashMap<>();
+
     static final List<DeferredItem<Item>> ARTIFACTS = List.of(BEE, BATTERY, LEECH, BOOTS, CANDLE,
             SOLES, HEEL, RAM, ANCHOR, SCARF, FLINT, EYE, POWDER, THORNS, HEART, SANDALS, COIN, SEAL,
             ROCKETS, FANG, VIAL, WARD, MAGNET, GLASS, SHIELD, BLEED,
@@ -323,7 +340,7 @@ public class Gz {
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(this::death);
         NeoForge.EVENT_BUS.addListener(this::damage);
-        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> { running = false; bossAlive = false; styles.clear(); owned.clear(); pending.clear(); meteors.clear(); caches.clear(); opened.clear(); offers.clear(); due.clear(); grinder.clear(); rockets.clear(); classes.clear(); cooldowns.clear(); heroes.clear(); hits.clear(); bleeding.clear(); bees.clear(); drones.clear(); wolves.clear(); wolfDelay.clear(); anvils.clear(); bars.clear(); keeper = null; quest = 0; reflected.clear(); choosing = false; event = 0; });
+        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> { running = false; bossAlive = false; styles.clear(); owned.clear(); pending.clear(); meteors.clear(); caches.clear(); opened.clear(); offers.clear(); due.clear(); grinder.clear(); rockets.clear(); classes.clear(); cooldowns.clear(); heroes.clear(); hits.clear(); bleeding.clear(); bees.clear(); drones.clear(); wolves.clear(); wolfDelay.clear(); anvils.clear(); fishes.clear(); safeFall.clear(); bars.clear(); keeper = null; quest = 0; reflected.clear(); choosing = false; event = 0; });
     }
 
     private static void run(MinecraftServer server, String command) {
@@ -586,21 +603,29 @@ public class Gz {
                 at(level, p.getX() + look.x * i, p.getY() + 1, p.getZ() + look.z * i,
                         "particle minecraft:crit ~ ~ ~ 0.2 0.2 0.2 0.1 8 force");
             }
-        } else if (id == 5) { // землетрясение
-            for (LivingEntity e : near) {
-                if (e.distanceTo(p) > 7 * radius(p)) continue;
-                hits.add(new Hit(p, e, (18 + 5 * stage) * power, 0));
-                e.push(0, 1.0, 0);
+        } else if (id == 5) { // заряд ветра: под ноги - взлёт, вперёд - подбросить врагов
+            if (p.getXRot() > 55) {
+                launch(p, new Vec3(p.getDeltaMovement().x, 1.5, p.getDeltaMovement().z));
+                gust(level, p.position());
+            } else {
+                Vec3 spot = p.pick(24, 0, false).getLocation();
+                for (LivingEntity e : enemies(p, new AABB(spot, spot).inflate(4.5 * radius(p)))) {
+                    e.push(0, 1.4, 0);
+                    hits.add(new Hit(p, e, (8 + 3 * stage) * power, 0));
+                }
+                gust(level, spot);
             }
-            run(level.getServer(), here + "particle minecraft:explosion ~ ~0.3 ~ 4 0.2 4 0 40 force");
-            run(level.getServer(), here + "playsound minecraft:item.mace.smash_ground_heavy player @a ~ ~ ~ 2 1");
-        } else if (id == 6) { // большой улов: стягивает врагов к себе
-            for (LivingEntity e : near) {
-                var pull = p.position().subtract(e.position());
-                e.push(pull.x * 0.18, 0.5, pull.z * 0.18);
-                hits.add(new Hit(p, e, (8 + 3 * stage) * power, 0));
+        } else if (id == 6) { // боевые рыбки
+            int amount = 6 + up(p, 5);
+            for (int i = 0; i < amount; i++) {
+                Mob mob = create(level, i % 3 == 0 ? "pufferfish" : "tropical_fish",
+                        p.getX(), p.getY() + 1.5, p.getZ(), "gz_pet");
+                if (mob == null) break;
+                mob.setNoAi(true);
+                mob.setNoGravity(true);
+                fishes.add(new Fish(p, mob));
             }
-            run(level.getServer(), here + "playsound minecraft:entity.fishing_bobber.retrieve player @a ~ ~ ~ 2 0.7");
+            run(level.getServer(), here + "playsound minecraft:entity.dolphin.splash player @a ~ ~ ~ 2 1");
         } else { // оплот: щит, толчок и долгое отражение
             for (LivingEntity e : near) {
                 if (e.distanceToSqr(p) < 36) e.push((e.getX() - p.getX()) * 0.4, 0.6, (e.getZ() - p.getZ()) * 0.4);
@@ -609,7 +634,7 @@ public class Gz {
             run(level.getServer(), "effect give " + p.getScoreboardName() + " minecraft:absorption 10 2 true");
             run(level.getServer(), here + "particle minecraft:end_rod ~ ~1 ~ 1 1 1 0.1 60");
         }
-        cooldowns.put(p.getUUID(), (int) ((id == 3 ? 240 : 180) * (1 - 0.12 * up(p, 6)) * haste(p)));
+        cooldowns.put(p.getUUID(), (int) ((id == 3 ? 240 : id == 5 ? 60 : id == 6 ? 360 : 180) * (1 - 0.12 * up(p, 6)) * haste(p)));
     }
 
     // во время рывка снаряды летят обратно и бьют в несколько раз сильнее
@@ -954,6 +979,9 @@ public class Gz {
         wolves.clear();
         wolfDelay.clear();
         anvils.clear();
+        fishes.forEach(f -> f.mob.discard());
+        fishes.clear();
+        safeFall.clear();
     }
 
     // держит нужное число неподвижных летающих помощников
@@ -1299,6 +1327,14 @@ public class Gz {
     private void useItem(PlayerInteractEvent.RightClickItem event) {
         if (!(event.getEntity() instanceof ServerPlayer p)) return;
         ItemStack stack = event.getItemStack();
+        if (classOf(p) == 6 && stack.is(Items.FISHING_ROD)) {
+            event.setCanceled(true);
+            if (!p.getCooldowns().isOnCooldown(stack)) {
+                p.getCooldowns().addCooldown(stack, Math.max(5, (int) (14 * haste(p))));
+                hook(p);
+            }
+            return;
+        }
         if (stack.is(HOME.get())) {
             event.setCanceled(true);
             stack.shrink(1);
@@ -1320,6 +1356,81 @@ public class Gz {
             pearl.setDeltaMovement(p.getLookAngle().scale(1.6));
             p.level().addFreshEntity(pearl);
             p.getCooldowns().addCooldown(stack, 30);
+        }
+    }
+
+    private void launch(ServerPlayer p, Vec3 velocity) {
+        p.setDeltaMovement(velocity);
+        p.connection.send(new ClientboundSetEntityMotionPacket(p));
+        safeFall.put(p.getUUID(), 80);
+    }
+
+    private void gust(ServerLevel level, Vec3 spot) {
+        at(level, spot.x, spot.y + 0.5, spot.z, "particle minecraft:gust_emitter_large ~ ~ ~ 0 0 0 0 1 force");
+        at(level, spot.x, spot.y, spot.z, "playsound minecraft:entity.wind_charge.wind_burst player @a ~ ~ ~ 2 1");
+    }
+
+    // удочка: врагов рывком тянет к игроку, за блок подтягивает самого игрока
+    private void hook(ServerPlayer p) {
+        Vec3 from = p.getEyePosition();
+        var block = p.pick(36, 0, false);
+        boolean solid = block.getType() == HitResult.Type.BLOCK;
+        double limit = solid ? from.distanceTo(block.getLocation()) : 36;
+        Vec3 to = from.add(p.getLookAngle().scale(limit));
+        LivingEntity caught = null;
+        double best = limit;
+        for (LivingEntity e : enemies(p, new AABB(from, to).inflate(1))) {
+            var point = e.getBoundingBox().inflate(0.9).clip(from, to);
+            if (point.isPresent() && from.distanceTo(point.get()) < best) {
+                best = from.distanceTo(point.get());
+                caught = e;
+            }
+        }
+        Vec3 end;
+        if (caught != null) {
+            end = caught.position().add(0, 1, 0);
+            for (LivingEntity e : enemies(p, caught.getBoundingBox().inflate(2.5 * radius(p)))) {
+                Vec3 pull = p.position().subtract(e.position());
+                double speed = Math.min(3.2, 0.6 + pull.length() * 0.18);
+                Vec3 dir = pull.normalize().scale(speed);
+                e.setDeltaMovement(dir.x, dir.y + 0.45, dir.z);
+                e.needsSync = true;
+                hits.add(new Hit(p, e, 5 + 2 * up(p, 8), 0));
+            }
+        } else if (solid) {
+            end = block.getLocation();
+            Vec3 pull = end.subtract(p.position());
+            Vec3 dir = pull.normalize().scale(Math.min(2.8, 0.7 + pull.length() * 0.12));
+            launch(p, dir.add(0, 0.35, 0));
+        } else {
+            return;
+        }
+        for (int i = 1; i <= 16; i++) {
+            Vec3 point = from.lerp(end, i / 16.0);
+            at(p.level(), point.x, point.y - 0.3, point.z, "particle minecraft:crit ~ ~ ~ 0 0 0 0 1 force");
+        }
+        at(p.level(), p.getX(), p.getY(), p.getZ(), "playsound minecraft:entity.fishing_bobber.throw player @a ~ ~ ~ 1 0.8");
+    }
+
+    private void fishTick() {
+        for (Iterator<Fish> it = fishes.iterator(); it.hasNext(); ) {
+            Fish f = it.next();
+            if (--f.time <= 0 || f.mob.isRemoved() || f.owner.isRemoved() || f.mob.level() != f.owner.level()) {
+                f.mob.discard();
+                it.remove();
+                continue;
+            }
+            LivingEntity prey = enemies(f.owner, f.mob.getBoundingBox().inflate(16)).stream()
+                    .min(java.util.Comparator.comparingDouble(f.mob::distanceToSqr)).orElse(null);
+            Vec3 goal = prey != null ? prey.position().add(0, 1, 0) : f.owner.position().add(0, 2, 0);
+            Vec3 way = goal.subtract(f.mob.position());
+            if (way.length() > 0.6) {
+                Vec3 next = f.mob.position().add(way.normalize().scale(0.55));
+                f.mob.teleportTo(next.x, next.y, next.z);
+            }
+            if (prey != null && way.length() < 1.5 && f.time % 10 == 0) {
+                hits.add(new Hit(f.owner, prey, 4 + stage + 2 * up(f.owner, 5), 1));
+            }
         }
     }
 
@@ -1428,6 +1539,7 @@ public class Gz {
         meteorTick();
         effectsTick();
         anvilTick();
+        fishTick();
         domeTick(players);
         if (s.getTickCount() % 5 == 0) healthBars(players);
         if (victory) {
@@ -1812,6 +1924,10 @@ public class Gz {
         if (st.dodge > 0) {
             st.dodge--;
             reflect(p);
+        }
+        if (safeFall.getOrDefault(p.getUUID(), 0) > 0) {
+            safeFall.merge(p.getUUID(), -1, Integer::sum);
+            p.resetFallDistance();
         }
         cooldowns.computeIfPresent(p.getUUID(), (k, v) -> v > 0 ? v - 1 : 0);
         if (classOf(p) == 1 && p.tickCount % 40 == 0 && !p.getInventory().hasAnyMatching(x -> x.is(Items.ARROW))) {
