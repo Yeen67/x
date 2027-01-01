@@ -83,5 +83,9 @@
   "item.gz.cloud_feather.desc": "+1 mid-air jump",
   "item.gz.arc_coil": "Arc Coil",
   "item.gz.arc_coil.desc": "25% chance per stack to chain lightning on hit",
-  "key.gz.dome": "Shelter dome"
+  "key.gz.dome": "Shelter dome",
+  "item.gz.home_potion": "Homeward Potion",
+  "item.gz.home_potion.desc": "Teleports you to your bed or spawn",
+  "item.gz.endless_pearl": "Endless Pearl",
+  "item.gz.endless_pearl.desc": "Never used up, but landing costs health"
 }

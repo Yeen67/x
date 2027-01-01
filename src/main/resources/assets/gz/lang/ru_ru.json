@@ -83,5 +83,9 @@
   "item.gz.cloud_feather.desc": "+1 прыжок в воздухе",
   "item.gz.arc_coil": "Дуговая катушка",
   "item.gz.arc_coil.desc": "25% шанс за штуку: удар пускает цепную молнию",
-  "key.gz.dome": "Купол-убежище"
+  "key.gz.dome": "Купол-убежище",
+  "item.gz.home_potion": "Зелье возвращения",
+  "item.gz.home_potion.desc": "Переносит к кровати или точке появления",
+  "item.gz.endless_pearl": "Бесконечный жемчуг",
+  "item.gz.endless_pearl.desc": "Не тратится, но приземление отнимает здоровье"
 }

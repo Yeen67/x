@@ -173,6 +173,13 @@ public class GzClient {
             else speed -= 0.014 / (1 + count(p, Gz.SOLES.get()));
             lastY = p.getY();
             speed = Math.min(speed, 1.4 + 0.15 * count(p, Gz.HEEL.get()));
+            // на хорошей скорости подкат взбирается по стене из блоков
+            boolean climbing = p.horizontalCollision && down && speed > 0.75;
+            if (climbing) {
+                speed -= 0.04;
+                p.setDeltaMovement(dirX * speed, 0.45, dirZ * speed);
+                return;
+            }
             if (!down || speed < 0.2 || p.horizontalCollision) {
                 setState(p, 0);
                 return;

@@ -1,6 +1,7 @@
 package com.example.gz;
 
 import net.minecraft.commands.Commands;
+import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -190,6 +191,9 @@ public class Gz {
     private boolean domeEntered;
     private int domeCooldown;
 
+    static final DeferredItem<Item> HOME = ITEMS.registerSimpleItem("home_potion");
+    static final DeferredItem<Item> PEARL = ITEMS.registerSimpleItem("endless_pearl");
+
     static final List<DeferredItem<Item>> ARTIFACTS = List.of(BEE, BATTERY, LEECH, BOOTS, CANDLE,
             SOLES, HEEL, RAM, ANCHOR, SCARF, FLINT, EYE, POWDER, THORNS, HEART, SANDALS, COIN, SEAL,
             ROCKETS, FANG, VIAL, WARD, MAGNET, GLASS, SHIELD, BLEED,
@@ -310,6 +314,7 @@ public class Gz {
         NeoForge.EVENT_BUS.addListener(this::dodge);
         NeoForge.EVENT_BUS.addListener(this::boost);
         NeoForge.EVENT_BUS.addListener(this::shield);
+        NeoForge.EVENT_BUS.addListener(this::useItem);
         // во время забега портал нельзя зажечь самому
         NeoForge.EVENT_BUS.addListener((BlockEvent.PortalSpawnEvent e) -> {
             if (running) e.setCanceled(true);
@@ -359,7 +364,7 @@ public class Gz {
             })));
     }
 
-    private static final String[] CLASSES = {"Рубака", "Стрелок", "Грозовед", "Страж"};
+    private static final String[] CLASSES = {"Рубака", "Стрелок", "Грозовед", "Страж", "Копейщик", "Булавоносец", "Рыбак"};
     private static final String MARK = " ⚡";
     private final Map<UUID, Integer> classes = new HashMap<>();
     private final Map<UUID, Integer> cooldowns = new HashMap<>();
@@ -389,6 +394,7 @@ public class Gz {
             startQuest(s.getPlayerList().getPlayers().get(0));
             for (ServerPlayer o : s.getPlayerList().getPlayers()) {
                 giveKit(o, classes.get(o.getUUID()));
+                give(o, new ItemStack(HOME.get(), 2));
                 applyStats(o);
                 o.setHealth(o.getMaxHealth());
             }
@@ -497,6 +503,20 @@ public class Gz {
             weapon(p, swords, "Клинок грозоведа", w);
             armor(p, EquipmentSlot.HEAD, "Венец грозоведа", a);
             armor(p, EquipmentSlot.CHEST, "Мантия грозоведа", a);
+        } else if (id == 4) {
+            Item[] spears = {Items.STONE_SPEAR, Items.COPPER_SPEAR, Items.IRON_SPEAR, Items.DIAMOND_SPEAR,
+                    Items.NETHERITE_SPEAR, Items.NETHERITE_SPEAR};
+            weapon(p, spears, "Копьё копейщика", w);
+            armor(p, EquipmentSlot.CHEST, "Панцирь копейщика", a);
+            armor(p, EquipmentSlot.LEGS, "Поножи копейщика", a);
+        } else if (id == 5) {
+            put(p, "Булава булавоносца", null, gear(Items.MACE, "Булава булавоносца", w));
+            armor(p, EquipmentSlot.HEAD, "Шлем булавоносца", a);
+            armor(p, EquipmentSlot.FEET, "Сапоги булавоносца", a);
+        } else if (id == 6) {
+            put(p, "Удочка рыбака", null, gear(Items.FISHING_ROD, "Удочка рыбака", w));
+            armor(p, EquipmentSlot.HEAD, "Панама рыбака", a);
+            armor(p, EquipmentSlot.FEET, "Болотники рыбака", a);
         } else {
             weapon(p, axes, "Молот стража", w);
             put(p, "Щит стража", EquipmentSlot.OFFHAND, gear(Items.SHIELD, "Щит стража", a));
@@ -551,6 +571,36 @@ public class Gz {
                 run(level.getServer(), "execute at " + e.getStringUUID() + " run summon minecraft:lightning_bolt");
                 hits.add(new Hit(p, e, (14 + 4 * stage) * power, 0));
             }
+        } else if (id == 4) { // пронзающий выпад по линии
+            var look = p.getLookAngle();
+            for (LivingEntity e : near) {
+                var to = e.position().subtract(p.position());
+                double along = to.x * look.x + to.z * look.z;
+                double side = Math.abs(to.x * look.z - to.z * look.x);
+                if (along > 0 && along < 14 && side < 2 * radius(p)) {
+                    hits.add(new Hit(p, e, (16 + 5 * stage) * power, 0));
+                    e.push(look.x, 0.4, look.z);
+                }
+            }
+            for (int i = 1; i <= 14; i++) {
+                at(level, p.getX() + look.x * i, p.getY() + 1, p.getZ() + look.z * i,
+                        "particle minecraft:crit ~ ~ ~ 0.2 0.2 0.2 0.1 8 force");
+            }
+        } else if (id == 5) { // землетрясение
+            for (LivingEntity e : near) {
+                if (e.distanceTo(p) > 7 * radius(p)) continue;
+                hits.add(new Hit(p, e, (18 + 5 * stage) * power, 0));
+                e.push(0, 1.0, 0);
+            }
+            run(level.getServer(), here + "particle minecraft:explosion ~ ~0.3 ~ 4 0.2 4 0 40 force");
+            run(level.getServer(), here + "playsound minecraft:item.mace.smash_ground_heavy player @a ~ ~ ~ 2 1");
+        } else if (id == 6) { // большой улов: стягивает врагов к себе
+            for (LivingEntity e : near) {
+                var pull = p.position().subtract(e.position());
+                e.push(pull.x * 0.18, 0.5, pull.z * 0.18);
+                hits.add(new Hit(p, e, (8 + 3 * stage) * power, 0));
+            }
+            run(level.getServer(), here + "playsound minecraft:entity.fishing_bobber.retrieve player @a ~ ~ ~ 2 0.7");
         } else { // оплот: щит, толчок и долгое отражение
             for (LivingEntity e : near) {
                 if (e.distanceToSqr(p) < 36) e.push((e.getX() - p.getX()) * 0.4, 0.6, (e.getZ() - p.getZ()) * 0.4);
@@ -883,7 +933,7 @@ public class Gz {
     }
 
     private float luck(ServerPlayer p) {
-        return 1 + 0.2f * count(p, CLOVER.get());
+        return 1 + 0.2f * count(p, CLOVER.get()) + (classOf(p) == 6 ? 0.3f + 0.1f * up(p, 7) : 0);
     }
 
     private float haste(ServerPlayer p) {
@@ -1246,6 +1296,33 @@ public class Gz {
         domePos = null;
     }
 
+    private void useItem(PlayerInteractEvent.RightClickItem event) {
+        if (!(event.getEntity() instanceof ServerPlayer p)) return;
+        ItemStack stack = event.getItemStack();
+        if (stack.is(HOME.get())) {
+            event.setCanceled(true);
+            stack.shrink(1);
+            p.teleport(p.findRespawnPositionAndUseSpawnBlock(false, TeleportTransition.DO_NOTHING));
+            p.resetFallDistance();
+        } else if (stack.is(PEARL.get())) {
+            event.setCanceled(true);
+            if (p.getCooldowns().isOnCooldown(stack)) return;
+            // здоровье тратится при приземлении, поэтому на пороге смерти бросать нельзя
+            if (p.getHealth() <= 6) {
+                p.sendSystemMessage(Component.literal("Слишком мало здоровья для жемчуга"));
+                return;
+            }
+            var entity = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.withDefaultNamespace("ender_pearl"))
+                    .create(p.level(), EntitySpawnReason.COMMAND);
+            if (!(entity instanceof Projectile pearl)) return;
+            pearl.setOwner(p);
+            pearl.snapTo(p.getX(), p.getEyeY(), p.getZ(), p.getYRot(), p.getXRot());
+            pearl.setDeltaMovement(p.getLookAngle().scale(1.6));
+            p.level().addFreshEntity(pearl);
+            p.getCooldowns().addCooldown(stack, 30);
+        }
+    }
+
     private void spawnBoss(MinecraftServer s, ServerPlayer p) {
         bossAlive = true;
         int players = s.getPlayerList().getPlayers().size();
@@ -1602,7 +1679,11 @@ public class Gz {
                 loot.setGlowingTag(true);
                 level.addFreshEntity(loot);
             }
-            say(level.getServer(), GUARD + " повержен! Заберите легендарный артефакт");
+            for (int i = 0; i < level.getServer().getPlayerList().getPlayers().size(); i++) {
+                level.addFreshEntity(new ItemEntity(level, dead.getX(), dead.getY() + 1, dead.getZ(), new ItemStack(PEARL.get())));
+                level.addFreshEntity(new ItemEntity(level, dead.getX(), dead.getY() + 1, dead.getZ(), new ItemStack(HOME.get())));
+            }
+            say(level.getServer(), GUARD + " повержен! Заберите артефакт, жемчуг и зелье");
         }
         if (quest == 4 && event.getEntity().getName().getString().equals(FINAL_BOSS)) {
             victory = true;
@@ -1656,6 +1737,9 @@ public class Gz {
         var direct = event.getSource().getDirectEntity();
         if (id == 0 && direct == p) multiplier += 0.3f;
         if (id == 1 && direct instanceof Projectile) multiplier += 0.6f;
+        if (id == 4 && direct == p && p.distanceTo(target) > 3) multiplier += 0.35f + 0.15f * up(p, 7);
+        if (id == 5 && direct == p && !p.onGround()) multiplier += 0.5f + 0.2f * up(p, 7);
+        if (id == 6 && direct == p) event.setNewDamage(event.getNewDamage() + 6 + 2 * up(p, 8));
         if (direct != null && reflected.contains(direct.getUUID())) multiplier *= 4;
         multiplier += 0.15f * up(p, 0) + 0.1f * up(p, 8);
         if (id == 1 && direct instanceof Projectile) multiplier += 0.2f * up(p, 7);
@@ -1719,6 +1803,7 @@ public class Gz {
         st.move = Math.max(0, Math.min(payload.state(), 2));
         st.slideTicks = 0;
         p.setForcedPose(st.move == 1 ? Pose.SWIMMING : null);
+        stat(p, Attributes.STEP_HEIGHT, "slide", st.move == 1 ? 0.65 : 0, AttributeModifier.Operation.ADD_VALUE);
     }
 
     private void styleTick(MinecraftServer s, ServerPlayer p) {

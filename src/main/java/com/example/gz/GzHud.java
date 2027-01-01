@@ -29,7 +29,7 @@ final class GzHud {
         NeoForge.EVENT_BUS.addListener(GzHud::click);
         NeoForge.EVENT_BUS.addListener((ItemTooltipEvent e) -> {
             Item item = e.getItemStack().getItem();
-            if (Gz.index(item) >= 0) e.getToolTip().add(description(item));
+            if (Gz.index(item) >= 0 || item == Gz.HOME.get() || item == Gz.PEARL.get()) e.getToolTip().add(description(item));
         });
     }
 
