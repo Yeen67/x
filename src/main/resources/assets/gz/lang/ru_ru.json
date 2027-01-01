@@ -54,5 +54,7 @@
   "item.gz.oak_shield_charm": "Дубовый щиток",
   "item.gz.oak_shield_charm.desc": "-8% получаемого урона",
   "block.gz.blood_shrine": "Алтарь крови",
-  "key.gz.ability": "Умение персонажа"
+  "key.gz.ability": "Умение персонажа",
+  "item.gz.xp_emerald": "Изумруд опыта",
+  "key.gz.upgrade": "Прокачка"
 }

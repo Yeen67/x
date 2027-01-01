@@ -23,6 +23,8 @@ public class GzClient {
             new KeyMapping("key.gz.slide", InputConstants.KEY_C, KeyMapping.Category.MOVEMENT);
     private static final KeyMapping ABILITY =
             new KeyMapping("key.gz.ability", InputConstants.KEY_R, KeyMapping.Category.MOVEMENT);
+    private static final KeyMapping UPGRADE =
+            new KeyMapping("key.gz.upgrade", InputConstants.KEY_G, KeyMapping.Category.MOVEMENT);
     private static final KeyMapping DASH =
             new KeyMapping("key.gz.dash", InputConstants.KEY_V, KeyMapping.Category.MOVEMENT);
 
@@ -37,6 +39,7 @@ public class GzClient {
             e.register(SLIDE);
             e.register(DASH);
             e.register(ABILITY);
+            e.register(UPGRADE);
         });
         NeoForge.EVENT_BUS.addListener(this::tick);
 
@@ -45,7 +48,9 @@ public class GzClient {
             e.register(StatePayload.TYPE, (payload, context) -> GzHud.state = payload.counts());
             e.register(ChoicePayload.TYPE, (payload, context) ->
                     Minecraft.getInstance().gui.setScreen(
-                    payload.counts().isEmpty() ? new ClassScreen() : new ChoiceScreen(payload.counts())));
+                    payload.counts().isEmpty() ? new ClassScreen()
+                    : payload.counts().get(0) < 0 ? new UpgradeScreen(payload.counts())
+                    : new ChoiceScreen(payload.counts())));
         });
 
         GzHud.register(modBus);
@@ -87,6 +92,7 @@ public class GzClient {
         // рывок
         int max = 2 + count(p, Gz.SCARF.get()) + (GzHud.state.get(16) == 1 ? 1 : 0);
         maxCharges = max;
+        while (UPGRADE.consumeClick()) ClientPacketDistributor.sendToServer(new MovePayload(41));
         while (ABILITY.consumeClick()) ClientPacketDistributor.sendToServer(new MovePayload(40));
         if (charges < max && ++recharge >= 40) {
             charges++;

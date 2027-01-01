@@ -54,5 +54,7 @@
   "item.gz.oak_shield_charm": "Oak Ward",
   "item.gz.oak_shield_charm.desc": "-8% damage taken",
   "block.gz.blood_shrine": "Blood Shrine",
-  "key.gz.ability": "Class ability"
+  "key.gz.ability": "Class ability",
+  "item.gz.xp_emerald": "Experience Emerald",
+  "key.gz.upgrade": "Upgrades"
 }

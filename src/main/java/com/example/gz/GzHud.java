@@ -20,7 +20,7 @@ import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 
 final class GzHud {
     // идёт забег, секунды, этап, до тайника, до босса, комбо, остаток комбо
-    static List<Integer> state = List.of(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0, -1, 0);
+    static List<Integer> state = List.of(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0, -1, 0, 0, 0, 10, 0);
 
     static void register(IEventBus modBus) {
         modBus.addListener((RegisterHudLayersEvent e) -> e.registerAboveAll(
@@ -90,6 +90,7 @@ final class GzHud {
         if (mc.player == null) return;
         icons(g, -1, -1);
         dashes(g);
+        experience(g);
         if (state.get(0) == 0) {
             combo(g);
             return;
@@ -129,6 +130,16 @@ final class GzHud {
             String text = state.get(17) > 0 ? "R: умение " + state.get(17) + " с" : "R: умение готово";
             g.text(mc.font, text, x, y - 14, state.get(17) > 0 ? 0xFFAAAAAA : 0xFF55FF55);
         }
+    }
+
+    private static void experience(GuiGraphicsExtractor g) {
+        if (state.get(0) == 0) return;
+        Minecraft mc = Minecraft.getInstance();
+        int y = g.guiHeight() - 36;
+        String text = "Уровень " + state.get(18) + (state.get(21) > 0 ? "  [G] прокачка: " + state.get(21) : "");
+        g.text(mc.font, text, 6, y, state.get(21) > 0 ? 0xFF55FF55 : 0xFFFFFFFF);
+        g.fill(6, y + 12, 106, y + 18, 0xFF222222);
+        g.fill(6, y + 12, 6 + Math.min(100, state.get(19) * 100 / Math.max(state.get(20), 1)), y + 18, 0xFF22DD66);
     }
 
     private static void events(GuiGraphicsExtractor g) {
