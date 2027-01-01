@@ -37,7 +37,7 @@ final class AimAssist {
             double distance = p.distanceTo(living);
             if (distance > RANGE || !p.hasLineOfSight(living)) continue;
             Vec3 to = aimPoint(living).subtract(p.getEyePosition()).normalize();
-            double angle = Math.toDegrees(Math.acos(Mth.clamp(to.dot(p.getLookAngle()), -1, 1)));
+            double angle = Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, to.dot(p.getLookAngle())))));
             if (angle > CONE) continue;
             double score = distance + angle * 0.12;
             if (score < best) {
