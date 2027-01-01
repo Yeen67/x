@@ -15,6 +15,7 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.RegisterHudLayersEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 
@@ -28,6 +29,11 @@ final class GzHud {
                 Identifier.fromNamespaceAndPath("gz", "hud"), GzHud::draw));
         NeoForge.EVENT_BUS.addListener(GzHud::inventory);
         NeoForge.EVENT_BUS.addListener(GzHud::click);
+        NeoForge.EVENT_BUS.addListener(GzHud::key);
+        NeoForge.EVENT_BUS.addListener((ItemTooltipEvent e) -> {
+            int value = Gz.value(e.getItemStack());
+            if (value > 0) e.getToolTip().add(Component.literal("Гриндер: " + value + "  [R]"));
+        });
         NeoForge.EVENT_BUS.addListener((ItemTooltipEvent e) -> {
             Item item = e.getItemStack().getItem();
             if (Gz.index(item) >= 0 || item == Gz.HOME.get() || item == Gz.PEARL.get()) e.getToolTip().add(description(item));
@@ -209,8 +215,17 @@ final class GzHud {
         g.text(mc.font, state.get(13) + " / " + state.get(14), x + 6, y + 18, 0xFFFFFFFF);
         g.fill(x + 6, y + 30, x + 72, y + 34, 0xFF333333);
         g.fill(x + 6, y + 30, x + 6 + Math.min(66, state.get(13) * 66 / Math.max(state.get(14), 1)), y + 34, 0xFFFFAA33);
-        g.text(mc.font, state.get(15) > 0 ? "Забрать: " + state.get(15) : "Кинь сюда", x + 6, y + 40,
+        g.text(mc.font, state.get(15) > 0 ? "Забрать: " + state.get(15) : "R или сюда", x + 6, y + 40,
                 state.get(15) > 0 ? 0xFF55FF55 : 0xFFAAAAAA);
+    }
+
+    // R над предметом в инвентаре отправляет его в гриндер
+    private static void key(ScreenEvent.KeyPressed.Pre event) {
+        if (!(event.getScreen() instanceof InventoryScreen screen) || event.getKeyCode() != InputConstants.KEY_R) return;
+        var slot = screen.getSlotUnderMouse();
+        if (slot == null || !slot.hasItem()) return;
+        ClientPacketDistributor.sendToServer(new MovePayload(1000 + slot.index));
+        event.setCanceled(true);
     }
 
     private static void click(ScreenEvent.MouseButtonPressed.Pre event) {

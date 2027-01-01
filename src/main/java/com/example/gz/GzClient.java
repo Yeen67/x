@@ -208,7 +208,7 @@ public class GzClient {
             }
             // под горку разгоняемся, на ровном медленно тормозим
             if (p.getY() < lastY - 0.01) speed += 0.08;
-            else speed -= 0.014 / (1 + count(p, Gz.SOLES.get()));
+            else speed -= 0.014 / (1 + count(p, Gz.HEEL.get()));
             lastY = p.getY();
             speed = Math.min(speed, 1.4 + 0.15 * count(p, Gz.HEEL.get()));
             // на хорошей скорости подкат взбирается по стене из блоков

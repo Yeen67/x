@@ -87,14 +87,11 @@ public class Gz {
     static final DeferredItem<Item> BOOTS = ITEMS.registerSimpleItem("spring_boots");
     static final DeferredItem<Item> CANDLE = ITEMS.registerSimpleItem("second_candle");
 
-    static final DeferredItem<Item> SOLES = ITEMS.registerSimpleItem("grease_soles");
     static final DeferredItem<Item> HEEL = ITEMS.registerSimpleItem("rocket_heel");
-    static final DeferredItem<Item> RAM = ITEMS.registerSimpleItem("ram_pads");
     static final DeferredItem<Item> ANCHOR = ITEMS.registerSimpleItem("meteor_anchor");
     static final DeferredItem<Item> SCARF = ITEMS.registerSimpleItem("comet_scarf");
 
     static final DeferredItem<Item> FLINT = ITEMS.registerSimpleItem("sharp_flint");
-    static final DeferredItem<Item> EYE = ITEMS.registerSimpleItem("hawk_eye");
     static final DeferredItem<Item> POWDER = ITEMS.registerSimpleItem("blast_powder");
     static final DeferredItem<Item> THORNS = ITEMS.registerSimpleItem("thorn_vine");
     static final DeferredItem<Item> HEART = ITEMS.registerSimpleItem("iron_heart");
@@ -104,10 +101,8 @@ public class Gz {
 
     static final DeferredItem<Item> ROCKETS = ITEMS.registerSimpleItem("firework_pod");
     static final DeferredItem<Item> FANG = ITEMS.registerSimpleItem("night_fang");
-    static final DeferredItem<Item> VIAL = ITEMS.registerSimpleItem("life_vial");
     static final DeferredItem<Item> WARD = ITEMS.registerSimpleItem("blood_ward");
     static final DeferredItem<Item> MAGNET = ITEMS.registerSimpleItem("magnet_stone");
-    static final DeferredItem<Item> GLASS = ITEMS.registerSimpleItem("quick_hourglass");
     static final DeferredItem<Item> SHIELD = ITEMS.registerSimpleItem("oak_shield_charm");
 
     static final DeferredItem<Item> SHARD = ITEMS.registerSimpleItem("xp_emerald");
@@ -186,7 +181,6 @@ public class Gz {
     }
     private final Map<LivingEntity, Bar> bars = new HashMap<>();
 
-    static final DeferredItem<Item> CHAIN = ITEMS.registerSimpleItem("arc_coil");
 
     // купол-убежище
     private static final int DOME = 5;
@@ -262,9 +256,9 @@ public class Gz {
     }
 
     static final List<DeferredItem<Item>> ARTIFACTS = List.of(BEE, BATTERY, LEECH, BOOTS, CANDLE,
-            SOLES, HEEL, RAM, ANCHOR, SCARF, FLINT, EYE, POWDER, THORNS, HEART, SANDALS, COIN, SEAL,
-            ROCKETS, FANG, VIAL, WARD, MAGNET, GLASS, SHIELD, BLEED,
-            ANVIL, HIVE, DRONE, WOLF, HORNS, AURA, LENS, CLOVER, SIGIL, FLYWHEEL, FEATHER, CHAIN, SPIT,
+            HEEL, ANCHOR, SCARF, FLINT, POWDER, THORNS, HEART, SANDALS, COIN, SEAL,
+            ROCKETS, FANG, WARD, MAGNET, SHIELD, BLEED,
+            ANVIL, HIVE, DRONE, WOLF, HORNS, AURA, LENS, CLOVER, SIGIL, FLYWHEEL, FEATHER, SPIT,
             METRONOME, SNEAKERS, ECHO, FRENZY);
 
     static int index(Item item) {
@@ -285,6 +279,7 @@ public class Gz {
             props -> props.strength(-1, 3600000).lightLevel(state -> 12).noOcclusion());
 
     private final Map<BlockPos, int[]> caches = new HashMap<>();
+    private final java.util.Set<ServerLevel> beaconLevels = new java.util.HashSet<>();
     private final Map<UUID, BlockPos> opened = new HashMap<>();
     private final List<Meteor> meteors = new ArrayList<>();
     private int nextChest, nextBoss;
@@ -393,7 +388,7 @@ public class Gz {
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(this::death);
         NeoForge.EVENT_BUS.addListener(this::damage);
-        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> { running = false; bossAlive = false; styles.clear(); owned.clear(); pending.clear(); meteors.clear(); caches.clear(); opened.clear(); offers.clear(); due.clear(); grinder.clear(); rockets.clear(); classes.clear(); cooldowns.clear(); heroes.clear(); hits.clear(); bleeding.clear(); bees.clear(); drones.clear(); wolves.clear(); wolfDelay.clear(); anvils.clear(); stolen.clear(); builds.clear(); golems.clear(); shells.clear(); herder = null; fishes.clear(); safeFall.clear(); bars.clear(); keeper = null; quest = 0; reflected.clear(); choosing = false; event = 0; });
+        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> { running = false; bossAlive = false; styles.clear(); owned.clear(); pending.clear(); meteors.clear(); caches.clear(); opened.clear(); offers.clear(); due.clear(); grinder.clear(); rockets.clear(); classes.clear(); cooldowns.clear(); heroes.clear(); hits.clear(); bleeding.clear(); bees.clear(); drones.clear(); wolves.clear(); wolfDelay.clear(); anvils.clear(); stolen.clear(); chases.clear(); beaconLevels.clear(); builds.clear(); golems.clear(); shells.clear(); herder = null; fishes.clear(); safeFall.clear(); bars.clear(); keeper = null; quest = 0; reflected.clear(); choosing = false; event = 0; });
     }
 
     private static void run(MinecraftServer server, String command) {
@@ -1050,7 +1045,7 @@ public class Gz {
     }
 
     private float crit(ServerPlayer p) {
-        float chance = (0.1f * count(p, EYE.get()) + 0.08f * count(p, SIGIL.get())) * luck(p);
+        float chance = 0.1f * count(p, SIGIL.get()) * luck(p);
         return p.getRandom().nextFloat() < chance ? 2 + 0.25f * count(p, SIGIL.get()) : 1;
     }
 
@@ -1285,33 +1280,6 @@ public class Gz {
                         + " {text:{text:\"" + "█".repeat(Math.max(filled, 0)) + "\",color:\"" + color
                         + "\",extra:[{text:\"" + "█".repeat(Math.max(10 - filled, 0)) + "\",color:\"dark_gray\"}]}}");
             }
-        }
-    }
-
-    private void chain(ServerPlayer p, LivingEntity from, int coils) {
-        ServerLevel level = p.level();
-        java.util.Set<LivingEntity> visited = new java.util.HashSet<>();
-        visited.add(from);
-        LivingEntity last = from;
-        for (int jump = 0; jump < 3 + coils; jump++) {
-            LivingEntity here = last;
-            LivingEntity next = level.getEntitiesOfClass(LivingEntity.class, here.getBoundingBox().inflate(7 * radius(p)),
-                            e -> foe(e) && e.isAlive() && !visited.contains(e)).stream()
-                    .min(java.util.Comparator.comparingDouble(here::distanceToSqr)).orElse(null);
-            if (next == null) break;
-            for (int i = 0; i <= 8; i++) {
-                double t = i / 8.0;
-                at(level, here.getX() + (next.getX() - here.getX()) * t, here.getY() + 1 + (next.getY() - here.getY()) * t,
-                        here.getZ() + (next.getZ() - here.getZ()) * t,
-                        "particle minecraft:electric_spark ~ ~ ~ 0.05 0.05 0.05 0 3 force");
-            }
-            hits.add(new Hit(p, next, 6 + 2 * coils, 1));
-            visited.add(next);
-            last = next;
-        }
-        if (last != from) {
-            at(level, from.getX(), from.getY(), from.getZ(),
-                    "playsound minecraft:entity.lightning_bolt.impact player @a ~ ~ ~ 0.5 1.8");
         }
     }
 
@@ -1737,11 +1705,11 @@ public class Gz {
     // погонщик, големы и одичавшие мирные мобы
     private void invaders(List<ServerPlayer> players) {
         ServerPlayer random = players.get(players.get(0).getRandom().nextInt(players.size()));
-        if (herder == null && --nextHerder <= 0) {
+        if (herder == null && --nextHerder <= 0 && runMobs(random.level().getServer()).size() < LIMIT) {
             spawnHerder(random);
             nextHerder = 4800 + random.getRandom().nextInt(2400);
         }
-        if (--nextGolem <= 0) {
+        if (--nextGolem <= 0 && runMobs(random.level().getServer()).size() < LIMIT) {
             buildGolem(random);
             nextGolem = 2400 + random.getRandom().nextInt(1600);
         }
@@ -1783,7 +1751,7 @@ public class Gz {
                     at(level, mob.getX(), mob.getY() + 0.5, mob.getZ(), "particle minecraft:explosion ~ ~ ~ 1 0.5 1 0 5 force");
                     if (distance < 4) p.hurtServer(level, level.damageSources().mobAttack(mob), 4);
                 } else if (distance < 14) { // рывок-таран
-                    mob.push(way.x * 1.2, 0.45, way.z * 1.2);
+                    mob.push(way.x * 1.2 * (1 - slow()), 0.45, way.z * 1.2 * (1 - slow()));
                 }
             }
         }
@@ -1810,6 +1778,7 @@ public class Gz {
         clearBars();
         builds.forEach(Build::clear);
         builds.clear();
+        chases.clear();
         golems.clear();
         shells.clear();
         stolen.clear();
@@ -1849,13 +1818,79 @@ public class Gz {
         run(s, "tag @e[tag=gz_new] remove gz_new");
     }
 
+    private static final int LIMIT = 30; // больше врагов забега одновременно не бывает
+    private final Map<Mob, Chase> chases = new HashMap<>();
+
+    private static class Chase {
+        double best = 1000;
+        int stuck;
+    }
+
+    private List<Mob> runMobs(MinecraftServer s) {
+        List<Mob> mobs = new ArrayList<>();
+        for (ServerLevel level : s.getAllLevels()) {
+            for (Entity e : level.getAllEntities()) {
+                if (e instanceof Mob mob && mob.isAlive() && mob.entityTags().contains("gz_mob")) mobs.add(mob);
+            }
+        }
+        return mobs;
+    }
+
+    // в начале забега враги на 80% медленнее, за 15 минут это проходит
+    private double slow() {
+        return 0.8 * Math.max(0, 1 - ticks / 18000.0);
+    }
+
+    // раз в секунду: замедление и уборка тех, кто 20 секунд не может добраться
+    private void mobTick(MinecraftServer s, List<ServerPlayer> players) {
+        chases.keySet().removeIf(m -> !m.isAlive() || m.isRemoved());
+        for (Mob mob : runMobs(s)) {
+            String name = mob.getName().getString();
+            if (name.equals(RUNNER)) continue;
+            var speed = mob.getAttribute(Attributes.MOVEMENT_SPEED);
+            if (speed != null) {
+                speed.addOrUpdateTransientModifier(new AttributeModifier(Identifier.fromNamespaceAndPath("gz", "slow"),
+                        -slow(), AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+            }
+            // боссы и особые враги не исчезают
+            if (mob == keeper || mob == herder || mob.isVehicle() || name.equals(BOSS) || name.equals(GUARD)) continue;
+            ServerPlayer near = players.stream().filter(p -> p.level() == mob.level() && p.isAlive())
+                    .min(java.util.Comparator.comparingDouble(mob::distanceToSqr)).orElse(null);
+            Chase chase = chases.computeIfAbsent(mob, k -> new Chase());
+            double distance = near == null ? 1000 : mob.distanceTo(near);
+            if (near != null && (distance < 5 || distance < 18 && mob.hasLineOfSight(near)) || distance < chase.best - 2) {
+                chase.best = distance;
+                chase.stuck = 0;
+            } else if (++chase.stuck >= (distance > 48 ? 5 : 20)) {
+                ServerLevel level = (ServerLevel) mob.level();
+                at(level, mob.getX(), mob.getY() + 1, mob.getZ(), "particle minecraft:poof ~ ~ ~ 0.3 0.6 0.3 0 12");
+                chases.remove(mob);
+                mob.discard();
+            }
+        }
+    }
+
+    // столб света над каждым тайником, видно издалека
+    private void beacons() {
+        for (ServerLevel level : beaconLevels) {
+            for (BlockPos pos : caches.keySet()) {
+                if (!level.isLoaded(pos) || !level.getBlockState(pos).is(CACHE.get())) continue;
+                for (int i = 0; i < 14; i++) {
+                    at(level, pos.getX() + 0.5, pos.getY() + 1.2 + i, pos.getZ() + 0.5,
+                            "particle minecraft:end_rod ~ ~ ~ 0.05 0.3 0.05 0 2 force");
+                }
+                at(level, pos.getX() + 0.5, pos.getY() + 0.7, pos.getZ() + 0.5,
+                        "particle minecraft:wax_on ~ ~ ~ 0.5 0.4 0.5 0 12 force");
+            }
+        }
+    }
+
     // волна: сначала метки на земле, через 1,5 секунды выходят враги
     private void wave(MinecraftServer s, ServerPlayer p) {
         if (inDome(p)) return;
         int minutes = ticks / 1200;
-        int alive = p.level().getEntitiesOfClass(LivingEntity.class, p.getBoundingBox().inflate(48),
-                e -> foe(e) && e.isAlive()).size();
-        int amount = Math.min(Math.min(3 + 2 * stage + ticks / 3000 * 2 + minutes / 2, 16), 36 - alive);
+        int free = LIMIT - runMobs(s).size() - pending.size();
+        int amount = Math.min(Math.min(3 + 2 * stage + ticks / 3000 * 2 + minutes / 2, 16), free);
         if (amount <= 0) return;
 
         List<String> types = new ArrayList<>(List.of("husk", "husk", "spider", "zombie", "silverfish",
@@ -1930,6 +1965,9 @@ public class Gz {
             summon(s, p, m.type(), m.elite() ? ELITE + ": " + AFFIXES[p.getRandom().nextInt(AFFIXES.length)] : null,
                     m.x(), m.z(), m.hp());
         }
+
+        if (ticks % 20 == 0) mobTick(s, players);
+        if (ticks % 10 == 0) beacons();
 
         if (--nextChest <= 0) {
             ServerPlayer target = players.get(s.overworld().getRandom().nextInt(players.size()));
@@ -2063,9 +2101,6 @@ public class Gz {
             b.stacks = Math.min(b.stacks + 1, 10);
             b.time = 80;
         }
-
-        int coils = count(p, CHAIN.get());
-        if (depth == 0 && coils > 0 && p.getRandom().nextFloat() < 0.25f * coils * luck(p)) chain(p, target, coils);
 
         int battery = count(p, BATTERY.get()) + (classOf(p) == 2 ? 2 + up(p, 7) : 0);
         if (depth < 3 && battery > 0 && p.getRandom().nextFloat() < Math.min(0.1f * battery * luck(p), 0.8f)) {
@@ -2280,6 +2315,10 @@ public class Gz {
     private void move(MovePayload payload, IPayloadContext context) {
         if (!(context.player() instanceof ServerPlayer p)) return;
         Style st = style(p);
+        if (payload.state() >= 1000) {
+            grindSlot(p, payload.state() - 1000);
+            return;
+        }
         if (payload.state() == 43) {
             buildDome(p);
             return;
@@ -2347,10 +2386,8 @@ public class Gz {
 
         if (st.move == 1) {
             // тараны: раз в полсекунды бьют тех, в кого врезался
-            int pads = count(p, RAM.get());
             int horns = count(p, HORNS.get());
             if (st.slideTicks++ % 10 == 0) {
-                if (pads > 0) hitAround(p, 1.5 * radius(p), 3f * pads);
                 List<LivingEntity> front = horns > 0
                         ? enemies(p, p.getBoundingBox().inflate(2 * radius(p))) : List.of();
                 for (LivingEntity e : front) {
@@ -2439,12 +2476,13 @@ public class Gz {
         }
         level.setBlockAndUpdate(t, CACHE.get().defaultBlockState());
         caches.put(t, roll(level));
+        beaconLevels.add(level);
     }
 
     // три разных артефакта: чаще обычные, реже редкие и легендарные
     private int[] roll(ServerLevel level) {
-        List<Item> common = List.of(LENS.get(), CLOVER.get(), BLEED.get(), FANG.get(), MAGNET.get(), SHIELD.get(), BEE.get(), BOOTS.get(), FLINT.get(), HEART.get(), SANDALS.get(), SOLES.get(), COIN.get());
-        List<Item> uncommon = List.of(CHAIN.get(), FEATHER.get(), HIVE.get(), DRONE.get(), HORNS.get(), AURA.get(), SIGIL.get(), FLYWHEEL.get(), VIAL.get(), GLASS.get(), ROCKETS.get(), BATTERY.get(), LEECH.get(), EYE.get(), THORNS.get(), HEEL.get(), RAM.get(), SCARF.get(), METRONOME.get(), SNEAKERS.get(), ECHO.get(), FRENZY.get());
+        List<Item> common = List.of(LENS.get(), CLOVER.get(), BLEED.get(), FANG.get(), MAGNET.get(), SHIELD.get(), BEE.get(), BOOTS.get(), FLINT.get(), HEART.get(), SANDALS.get(), COIN.get());
+        List<Item> uncommon = List.of(FEATHER.get(), HIVE.get(), DRONE.get(), HORNS.get(), AURA.get(), SIGIL.get(), FLYWHEEL.get(), ROCKETS.get(), BATTERY.get(), LEECH.get(), THORNS.get(), HEEL.get(), SCARF.get(), METRONOME.get(), SNEAKERS.get(), ECHO.get(), FRENZY.get());
         List<Item> legendary = List.of(ANVIL.get(), WOLF.get(), WARD.get(), CANDLE.get(), POWDER.get(), SEAL.get(), ANCHOR.get());
         List<Integer> chosen = new ArrayList<>();
         while (chosen.size() < 3) {
@@ -2527,42 +2565,85 @@ public class Gz {
     }
 
     private int[] grind(ServerPlayer p) {
-        return grinder.computeIfAbsent(p.getUUID(), k -> new int[]{0, 100});
+        return grinder.computeIfAbsent(p.getUUID(), k -> new int[]{0, 30});
     }
 
-    private static int value(ItemStack stack) {
-        int value = switch (BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath()) {
-            case "iron_ingot" -> 3;
-            case "gold_ingot" -> 4;
-            case "emerald" -> 6;
-            case "diamond" -> 12;
-            case "netherite_ingot" -> 60;
-            default -> switch (stack.getRarity()) {
-                case UNCOMMON -> 5;
-                case RARE -> 20;
-                case EPIC -> 60;
-                default -> 1;
-            };
+    // цена предмета для гриндера; 0 - не принимается
+    static int value(ItemStack stack) {
+        if (stack.isEmpty() || stack.getHoverName().getString().endsWith(MARK)) return 0;
+        var key = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        if (key.getNamespace().equals("gz")) return 0;
+        String id = key.getPath();
+        int count = stack.getCount();
+        if (id.matches("dirt|grass_block|cobblestone|cobbled_deepslate|stone|deepslate|gravel|sand|netherrack|andesite|diorite|granite|tuff|end_stone|.*_seeds|.*_sapling|stick")) {
+            return Math.max(1, count / 4); // мусор
+        }
+        int one = switch (id) {
+            case "rotten_flesh", "bone", "string", "feather", "coal", "charcoal", "flint" -> 2;
+            case "arrow", "spider_eye", "leather", "copper_ingot", "raw_copper", "redstone", "glowstone_dust" -> 3;
+            case "gunpowder", "slime_ball", "lapis_lazuli", "quartz" -> 5;
+            case "iron_ingot", "raw_iron", "ender_pearl" -> 10;
+            case "gold_ingot", "raw_gold", "blaze_rod" -> 14;
+            case "emerald" -> 20;
+            case "ghast_tear", "golden_apple", "golden_carrot" -> 30;
+            case "diamond" -> 45;
+            case "saddle", "trident", "shulker_shell" -> 60;
+            case "iron_block" -> 90;
+            case "gold_block" -> 126;
+            case "enchanted_golden_apple", "totem_of_undying" -> 120;
+            case "netherite_scrap" -> 80;
+            case "netherite_ingot" -> 180;
+            case "diamond_block" -> 405;
+            case "nether_star", "elytra" -> 300;
+            default -> 0;
         };
-        return value * stack.getCount() * (stack.isEnchanted() ? 3 : 1);
+        if (one == 0 && id.matches(".*_(sword|pickaxe|axe|shovel|hoe|helmet|chestplate|leggings|boots|spear)")) {
+            one = id.startsWith("netherite") ? 220 : id.startsWith("diamond") ? 100 : id.startsWith("iron") ? 24
+                    : id.startsWith("golden") || id.startsWith("chainmail") || id.startsWith("copper") ? 16 : 6;
+        }
+        if (one == 0) {
+            one = switch (stack.getRarity()) {
+                case UNCOMMON -> 12;
+                case RARE -> 40;
+                case EPIC -> 120;
+                default -> 2;
+            };
+        }
+        return one * count * (stack.isEnchanted() ? 3 : 1);
     }
 
     // предмет на курсоре в инвентаре превращается в очки
     private void grindCarried(ServerPlayer p) {
-        ItemStack stack = p.containerMenu.getCarried();
-        if (!stack.isEmpty()) {
-            int[] points = grind(p);
-            points[0] += value(stack);
-            p.containerMenu.setCarried(ItemStack.EMPTY);
-            p.containerMenu.broadcastChanges();
-            while (points[0] >= points[1]) {
-                points[0] -= points[1];
-                points[1] += 50;
-                due.merge(p.getUUID(), 1, Integer::sum);
-            }
-        }
+        if (feed(p, p.containerMenu.getCarried())) p.containerMenu.setCarried(ItemStack.EMPTY);
+        p.containerMenu.broadcastChanges();
         sendState(p);
         if (due.getOrDefault(p.getUUID(), 0) > 0) offerReward(p);
+    }
+
+    // клавиша R над предметом в своём инвентаре
+    private void grindSlot(ServerPlayer p, int index) {
+        var menu = p.inventoryMenu;
+        // слот 0 - результат крафта, его перемалывать нельзя
+        if (p.containerMenu != menu || index <= 0 || index >= menu.slots.size()) return;
+        var slot = menu.getSlot(index);
+        if (feed(p, slot.getItem())) slot.set(ItemStack.EMPTY);
+        menu.broadcastChanges();
+        sendState(p);
+        if (due.getOrDefault(p.getUUID(), 0) > 0) offerReward(p);
+    }
+
+    private boolean feed(ServerPlayer p, ItemStack stack) {
+        int value = value(stack);
+        if (value <= 0) return false;
+        int[] points = grind(p);
+        points[0] += value;
+        while (points[0] >= points[1]) {
+            points[0] -= points[1];
+            points[1] += 30;
+            due.merge(p.getUUID(), 1, Integer::sum);
+        }
+        at(p.level(), p.getX(), p.getY(), p.getZ(), "playsound minecraft:block.grindstone.use player @a ~ ~ ~ 0.6 1.4");
+        return true;
     }
 
     // голод, магнит и ракеты
@@ -2580,7 +2661,7 @@ public class Gz {
 
         int pods = count(p, ROCKETS.get());
         if (pods > 0) {
-            int delay = Math.max(20, (int) (Math.max(30, 120 - 15 * pods - 12 * count(p, GLASS.get())) * haste(p)));
+            int delay = Math.max(20, (int) (Math.max(30, 120 - 15 * pods) * haste(p)));
             if (p.tickCount % delay == 0) {
                 List<LivingEntity> targets = p.level().getEntitiesOfClass(LivingEntity.class,
                         p.getBoundingBox().inflate(24), e -> foe(e) && e.isAlive());
@@ -2623,7 +2704,6 @@ public class Gz {
     // здоровье восстанавливается только за убийства
     private void feed(ServerPlayer p, boolean close) {
         float heal = 1 + (close ? 1 : 0) + count(p, FANG.get());
-        if (p.getRandom().nextFloat() < 0.1f * count(p, VIAL.get()) * luck(p)) heal += 8;
         float over = heal - (p.getMaxHealth() - p.getHealth());
         p.heal(heal);
         int wards = count(p, WARD.get());
@@ -2713,6 +2793,7 @@ public class Gz {
         }
         for (Meteor m : meteors) run(s, "kill @e[tag=" + m.tag + "]");
         caches.clear();
+        beaconLevels.clear();
         meteors.clear();
         opened.clear();
     }
