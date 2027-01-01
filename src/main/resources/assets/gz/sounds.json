@@ -1,0 +1,4 @@
+{
+  "run_calm": {"sounds": [{"name": "gz:run_calm", "stream": true}]},
+  "run_battle": {"sounds": [{"name": "gz:run_battle", "stream": true}]}
+}

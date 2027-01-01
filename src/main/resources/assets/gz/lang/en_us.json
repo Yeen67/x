@@ -89,5 +89,13 @@
   "item.gz.endless_pearl": "Endless Pearl",
   "item.gz.endless_pearl.desc": "Never used up, but landing costs health",
   "item.gz.llama_spit": "Llama Spit",
-  "item.gz.llama_spit.desc": "Automatically spits at nearby enemies"
+  "item.gz.llama_spit.desc": "Automatically spits at nearby enemies",
+  "item.gz.battle_metronome": "Battle Metronome",
+  "item.gz.battle_metronome.desc": "Combo speeds up attacks",
+  "item.gz.rush_sneakers": "Rush Sneakers",
+  "item.gz.rush_sneakers.desc": "Combo speeds up running",
+  "item.gz.echo_strike": "Echo Strike",
+  "item.gz.echo_strike.desc": "Combo grants a chance to hit twice",
+  "item.gz.frenzy_crown": "Frenzy Crown",
+  "item.gz.frenzy_crown.desc": "Combo grants a chance of super crit"
 }

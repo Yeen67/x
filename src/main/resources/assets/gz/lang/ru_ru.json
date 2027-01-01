@@ -89,5 +89,13 @@
   "item.gz.endless_pearl": "Бесконечный жемчуг",
   "item.gz.endless_pearl.desc": "Не тратится, но приземление отнимает здоровье",
   "item.gz.llama_spit": "Плевок ламы",
-  "item.gz.llama_spit.desc": "Ты сам плюёшься в ближайших врагов"
+  "item.gz.llama_spit.desc": "Ты сам плюёшься в ближайших врагов",
+  "item.gz.battle_metronome": "Боевой метроном",
+  "item.gz.battle_metronome.desc": "Комбо ускоряет атаки",
+  "item.gz.rush_sneakers": "Кеды разгона",
+  "item.gz.rush_sneakers.desc": "Комбо ускоряет бег",
+  "item.gz.echo_strike": "Эхо удара",
+  "item.gz.echo_strike.desc": "Комбо даёт шанс второго удара",
+  "item.gz.frenzy_crown": "Корона безумия",
+  "item.gz.frenzy_crown.desc": "Комбо даёт шанс суперкрита"
 }

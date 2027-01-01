@@ -66,6 +66,8 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
+import net.minecraft.sounds.SoundEvent;
+import java.util.function.Supplier;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -218,14 +220,23 @@ public class Gz {
     private int herderTimer, nextHerder, nextGolem;
     private final List<Stolen> stolen = new ArrayList<>();
     private final List<Build> builds = new ArrayList<>();
+    private final Map<Mob, Golem> golems = new HashMap<>();
+    private final List<Shell> shells = new ArrayList<>();
 
     private record Stolen(UUID owner, int item) {}
 
     private static class Build {
         final ServerLevel level;
         final BlockPos pos;
-        final String tag = "gz_build_" + UUID.randomUUID().toString().substring(0, 8);
+        final List<BlockPos> placed = new ArrayList<>();
         int time;
+
+        void clear() {
+            for (BlockPos pos : placed) {
+                if (level.getBlockState(pos).is(Blocks.IRON_BLOCK)) level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+            }
+            placed.clear();
+        }
 
         Build(ServerLevel level, BlockPos pos) {
             this.level = level;
@@ -237,10 +248,24 @@ public class Gz {
         return e instanceof Enemy || e != null && e.entityTags().contains("gz_mob");
     }
 
+    static final DeferredItem<Item> METRONOME = ITEMS.registerSimpleItem("battle_metronome");
+    static final DeferredItem<Item> SNEAKERS = ITEMS.registerSimpleItem("rush_sneakers");
+    static final DeferredItem<Item> ECHO = ITEMS.registerSimpleItem("echo_strike");
+    static final DeferredItem<Item> FRENZY = ITEMS.registerSimpleItem("frenzy_crown");
+
+    static final DeferredRegister<SoundEvent> SOUNDS = DeferredRegister.create(Registries.SOUND_EVENT, "gz");
+    static final Supplier<SoundEvent> MUSIC_CALM = sound("run_calm");
+    static final Supplier<SoundEvent> MUSIC_BATTLE = sound("run_battle");
+
+    private static Supplier<SoundEvent> sound(String name) {
+        return SOUNDS.register(name, () -> SoundEvent.createVariableRangeEvent(Identifier.fromNamespaceAndPath("gz", name)));
+    }
+
     static final List<DeferredItem<Item>> ARTIFACTS = List.of(BEE, BATTERY, LEECH, BOOTS, CANDLE,
             SOLES, HEEL, RAM, ANCHOR, SCARF, FLINT, EYE, POWDER, THORNS, HEART, SANDALS, COIN, SEAL,
             ROCKETS, FANG, VIAL, WARD, MAGNET, GLASS, SHIELD, BLEED,
-            ANVIL, HIVE, DRONE, WOLF, HORNS, AURA, LENS, CLOVER, SIGIL, FLYWHEEL, FEATHER, CHAIN, SPIT);
+            ANVIL, HIVE, DRONE, WOLF, HORNS, AURA, LENS, CLOVER, SIGIL, FLYWHEEL, FEATHER, CHAIN, SPIT,
+            METRONOME, SNEAKERS, ECHO, FRENZY);
 
     static int index(Item item) {
         for (int i = 0; i < ARTIFACTS.size(); i++) {
@@ -338,6 +363,7 @@ public class Gz {
         ITEMS.register(modBus);
         TABS.register(modBus);
         BLOCKS.register(modBus);
+        SOUNDS.register(modBus);
         NeoForge.EVENT_BUS.addListener(this::openCache);
         NeoForge.EVENT_BUS.addListener((ServerStoppingEvent e) -> {
             if (running) run(e.getServer(), "gamerule natural_health_regeneration true");
@@ -345,6 +371,7 @@ public class Gz {
             clearPets();
             clearBars();
             removeDome(false);
+            builds.forEach(Build::clear);
             clearCaches(e.getServer());
         });
         modBus.addListener((RegisterPayloadHandlersEvent e) -> {
@@ -366,7 +393,7 @@ public class Gz {
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(this::death);
         NeoForge.EVENT_BUS.addListener(this::damage);
-        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> { running = false; bossAlive = false; styles.clear(); owned.clear(); pending.clear(); meteors.clear(); caches.clear(); opened.clear(); offers.clear(); due.clear(); grinder.clear(); rockets.clear(); classes.clear(); cooldowns.clear(); heroes.clear(); hits.clear(); bleeding.clear(); bees.clear(); drones.clear(); wolves.clear(); wolfDelay.clear(); anvils.clear(); stolen.clear(); builds.clear(); herder = null; fishes.clear(); safeFall.clear(); bars.clear(); keeper = null; quest = 0; reflected.clear(); choosing = false; event = 0; });
+        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> { running = false; bossAlive = false; styles.clear(); owned.clear(); pending.clear(); meteors.clear(); caches.clear(); opened.clear(); offers.clear(); due.clear(); grinder.clear(); rockets.clear(); classes.clear(); cooldowns.clear(); heroes.clear(); hits.clear(); bleeding.clear(); bees.clear(); drones.clear(); wolves.clear(); wolfDelay.clear(); anvils.clear(); stolen.clear(); builds.clear(); golems.clear(); shells.clear(); herder = null; fishes.clear(); safeFall.clear(); bars.clear(); keeper = null; quest = 0; reflected.clear(); choosing = false; event = 0; });
     }
 
     private static void run(MinecraftServer server, String command) {
@@ -1573,27 +1600,135 @@ public class Gz {
         say(p.level().getServer(), "Кто-то собирает голема...");
     }
 
+    // тело голема вырастает из железных блоков по одному
     private void buildTick() {
         int[][] parts = {{0, 0}, {0, 1}, {-1, 1}, {1, 1}, {0, 2}};
         for (Iterator<Build> it = builds.iterator(); it.hasNext(); ) {
             Build b = it.next();
-            BlockPos at = b.pos;
+            BlockPos base = b.pos;
             if (b.time % 14 == 0 && b.time / 14 < parts.length) {
                 int[] part = parts[b.time / 14];
-                String block = part[1] == 2 ? "carved_pumpkin" : "iron_block";
-                at(b.level, at.getX() + part[0], at.getY() + part[1], at.getZ(),
-                        "summon minecraft:block_display ~ ~ ~ {Tags:[\"gz_pet\",\"" + b.tag
-                        + "\"],block_state:{Name:\"minecraft:" + block + "\"}}");
-                at(b.level, at.getX(), at.getY() + part[1], at.getZ(), "playsound minecraft:block.anvil.use hostile @a ~ ~ ~ 1 1.4");
+                BlockPos pos = base.offset(part[0], part[1], 0);
+                if (b.level.getBlockState(pos).canBeReplaced()) {
+                    b.level.setBlockAndUpdate(pos, Blocks.IRON_BLOCK.defaultBlockState());
+                    b.placed.add(pos);
+                }
+                at(b.level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
+                        "particle minecraft:electric_spark ~ ~ ~ 0.6 0.6 0.6 0.2 30 force");
+                at(b.level, pos.getX(), pos.getY(), pos.getZ(), "playsound minecraft:block.anvil.use hostile @a ~ ~ ~ 1 1.4");
             }
             if (++b.time < 14 * parts.length + 20) continue;
             it.remove();
-            run(b.level.getServer(), "kill @e[tag=" + b.tag + "]");
-            Mob golem = create(b.level, "iron_golem", at.getX() + 0.5, at.getY(), at.getZ() + 0.5, "gz_mob");
+            b.clear();
+            Mob golem = create(b.level, "iron_golem", base.getX() + 0.5, base.getY(), base.getZ() + 0.5, "gz_mob");
             if (golem == null) continue;
+            golem.addTag("gz_golem");
             golem.setCustomName(Component.literal("Сборный голем"));
             base(golem, Attributes.MAX_HEALTH, 100 + 40 * stage);
             golem.setHealth(100 + 40 * stage);
+            golems.put(golem, new Golem());
+        }
+    }
+
+    private static class Golem {
+        int spin = 60, windup, shot = 160;
+    }
+
+    private static class Shell {
+        final ServerLevel level;
+        final Vec3 from, to;
+        int time;
+
+        Shell(ServerLevel level, Vec3 from, Vec3 to) {
+            this.level = level;
+            this.from = from;
+            this.to = to;
+        }
+    }
+
+    private void golemTick(List<ServerPlayer> players) {
+        for (var it = golems.entrySet().iterator(); it.hasNext(); ) {
+            var entry = it.next();
+            Mob golem = entry.getKey();
+            Golem g = entry.getValue();
+            if (!golem.isAlive() || golem.isRemoved()) {
+                it.remove();
+                continue;
+            }
+            ServerLevel level = (ServerLevel) golem.level();
+            ServerPlayer target = players.stream()
+                    .filter(p -> p.level() == level && p.isAlive() && !p.isCreative() && !p.isSpectator() && !inDome(p))
+                    .min(java.util.Comparator.comparingDouble(golem::distanceToSqr)).orElse(null);
+            if (target == null) continue;
+            if (ticks % 10 == 0) {
+                golem.setTarget(target);
+                golem.getNavigation().moveTo(target, 1.2);
+            }
+            double distance = golem.distanceTo(target);
+
+            if (g.windup > 0) { // замах перед круговой атакой: есть секунда, чтобы отбежать
+                golem.getNavigation().stop();
+                if (g.windup % 4 == 0) ring(level, golem, 6, "particle minecraft:flame");
+                if (--g.windup == 0) slam(level, golem);
+            } else if (--g.spin <= 0 && distance < 7) {
+                g.spin = 110;
+                g.windup = 20;
+                at(level, golem.getX(), golem.getY(), golem.getZ(), "playsound minecraft:entity.iron_golem.repair hostile @a ~ ~ ~ 2 0.5");
+            }
+
+            if (--g.shot <= 0 && distance > 5 && distance < 32) {
+                g.shot = 240 + golem.getRandom().nextInt(120);
+                shells.add(new Shell(level, golem.position().add(0, 2.8, 0), target.position()));
+                at(level, golem.getX(), golem.getY(), golem.getZ(), "playsound minecraft:entity.firework_rocket.launch hostile @a ~ ~ ~ 2 0.8");
+            }
+        }
+    }
+
+    private void ring(ServerLevel level, Mob center, double r, String particle) {
+        for (int i = 0; i < 24; i++) {
+            double angle = i * Math.PI / 12;
+            at(level, center.getX() + Math.cos(angle) * r, center.getY() + 0.2, center.getZ() + Math.sin(angle) * r,
+                    particle + " ~ ~ ~ 0.1 0.1 0.1 0 2 force");
+        }
+    }
+
+    // круговая атака: всех вокруг раскидывает в разные стороны
+    private void slam(ServerLevel level, Mob golem) {
+        ring(level, golem, 3, "particle minecraft:explosion");
+        ring(level, golem, 6, "particle minecraft:cloud");
+        at(level, golem.getX(), golem.getY(), golem.getZ(), "playsound minecraft:entity.generic.explode hostile @a ~ ~ ~ 2 0.7");
+        for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, golem.getBoundingBox().inflate(6, 3, 6),
+                e -> e != golem && e.isAlive() && !e.entityTags().contains("gz_pet"))) {
+            if (e instanceof ServerPlayer p && (p.isCreative() || p.isSpectator() || inDome(p))) continue;
+            double dx = e.getX() - golem.getX(), dz = e.getZ() - golem.getZ();
+            double length = Math.max(Math.hypot(dx, dz), 0.1);
+            if (e instanceof ServerPlayer p) p.hurtServer(level, level.damageSources().mobAttack(golem), 7);
+            e.push(dx / length * 1.9, 0.9, dz / length * 1.9);
+            e.hurtMarked = true;
+        }
+    }
+
+    // фейерверк голема летит дугой в место, где стоял игрок
+    private void shellTick() {
+        for (Iterator<Shell> it = shells.iterator(); it.hasNext(); ) {
+            Shell shell = it.next();
+            double part = ++shell.time / 30.0;
+            Vec3 point = shell.from.lerp(shell.to, part).add(0, Math.sin(part * Math.PI) * 4, 0);
+            at(shell.level, point.x, point.y, point.z, "particle minecraft:firework ~ ~ ~ 0.05 0.05 0.05 0.02 6 force");
+            if (shell.time % 5 == 0) {
+                at(shell.level, shell.to.x, shell.to.y + 0.2, shell.to.z, "particle minecraft:flame ~ ~ ~ 1.2 0 1.2 0 14 force");
+            }
+            if (shell.time < 30) continue;
+            it.remove();
+            at(shell.level, shell.to.x, shell.to.y + 0.5, shell.to.z, "particle minecraft:firework ~ ~ ~ 0.2 0.2 0.2 0.35 120 force");
+            at(shell.level, shell.to.x, shell.to.y + 0.5, shell.to.z, "particle minecraft:explosion ~ ~ ~ 1 0.5 1 0 6 force");
+            at(shell.level, shell.to.x, shell.to.y, shell.to.z, "playsound minecraft:entity.firework_rocket.large_blast hostile @a ~ ~ ~ 2 1");
+            at(shell.level, shell.to.x, shell.to.y, shell.to.z, "playsound minecraft:entity.firework_rocket.twinkle hostile @a ~ ~ ~ 2 1");
+            for (ServerPlayer p : shell.level.getServer().getPlayerList().getPlayers()) {
+                if (p.level() == shell.level && p.isAlive() && !inDome(p) && p.position().distanceTo(shell.to) < 3.5) {
+                    p.hurtServer(shell.level, shell.level.damageSources().magic(), 8);
+                }
+            }
         }
     }
 
@@ -1624,14 +1759,13 @@ public class Gz {
             if (!p.isAlive() || p.isCreative() || p.isSpectator() || inDome(p)) continue;
             ServerLevel level = p.level();
             for (Mob mob : level.getEntitiesOfClass(Mob.class, p.getBoundingBox().inflate(40),
-                    m -> !(m instanceof Enemy) && m.isAlive() && m.entityTags().contains("gz_mob"))) {
+                    m -> !(m instanceof Enemy) && m.isAlive() && m.entityTags().contains("gz_mob")
+                            && !m.entityTags().contains("gz_golem"))) {
                 if (!done.add(mob)) continue;
                 mob.getNavigation().moveTo(p, 1.4);
                 double distance = mob.distanceTo(p);
-                boolean golem = mob.getBbHeight() > 2.2;
                 if (distance < mob.getBbWidth() + 1.4 && ticks % 20 == 0) {
-                    p.hurtServer(level, level.damageSources().mobAttack(mob), golem ? 8 : 3);
-                    if (golem) p.push(0, 0.7, 0);
+                    p.hurtServer(level, level.damageSources().mobAttack(mob), 3);
                 }
                 // особые приёмы раз в 4 секунды
                 if ((ticks / 10 + mob.getId()) % 8 != 0) continue;
@@ -1672,8 +1806,10 @@ public class Gz {
         bleeding.clear();
         clearPets();
         clearBars();
-        builds.forEach(b -> run(s, "kill @e[tag=" + b.tag + "]"));
+        builds.forEach(Build::clear);
         builds.clear();
+        golems.clear();
+        shells.clear();
         stolen.clear();
         herder = null;
         removeDome(false);
@@ -1768,6 +1904,8 @@ public class Gz {
         fishTick();
         if (running && !players.isEmpty()) invaders(players);
         buildTick();
+        if (running && !players.isEmpty()) golemTick(players);
+        shellTick();
         domeTick(players);
         if (s.getTickCount() % 5 == 0) healthBars(players);
         if (victory) {
@@ -1837,6 +1975,7 @@ public class Gz {
     }
 
     private void applyStats(ServerPlayer p) {
+        comboStats(p);
         var percent = AttributeModifier.Operation.ADD_MULTIPLIED_BASE;
         stat(p, Attributes.ATTACK_SPEED, "bee", 0.15 * count(p, BEE.get()) + 0.10 * up(p, 1), percent);
         stat(p, Attributes.ARMOR, "plates", 2 * up(p, 3), AttributeModifier.Operation.ADD_VALUE);
@@ -1847,6 +1986,14 @@ public class Gz {
         stat(p, Attributes.MAX_HEALTH, "class", classOf(p) == 0 ? 6 : classOf(p) == 3 ? 10 : 0,
                 AttributeModifier.Operation.ADD_VALUE);
         stat(p, Attributes.MAX_HEALTH, "heart", 4 * count(p, HEART.get()), AttributeModifier.Operation.ADD_VALUE);
+    }
+
+    // артефакты, которые растут вместе с комбо
+    private void comboStats(ServerPlayer p) {
+        var percent = AttributeModifier.Operation.ADD_MULTIPLIED_BASE;
+        int combo = Math.min(style(p).combo, 100);
+        stat(p, Attributes.ATTACK_SPEED, "metronome", 0.01 * combo * count(p, METRONOME.get()), percent);
+        stat(p, Attributes.MOVEMENT_SPEED, "sneakers", Math.min(0.005 * combo * count(p, SNEAKERS.get()), 1.5), percent);
     }
 
     private static void stat(ServerPlayer p, Holder<Attribute> attribute, String name, double value,
@@ -1899,6 +2046,16 @@ public class Gz {
 
         addCombo(p, 1);
         procs(p, event.getEntity(), 0);
+
+        // эхо удара: шанс второго удара растёт с комбо
+        int echo = count(p, ECHO.get());
+        if (echo > 0 && event.getEntity().isAlive() && p.getRandom().nextFloat()
+                < Math.min(0.006f * Math.min(style(p).combo, 100) * echo * luck(p), 0.8f)) {
+            LivingEntity target = event.getEntity();
+            hits.add(new Hit(p, target, event.getNewDamage(), 1));
+            at(p.level(), target.getX(), target.getY() + 1, target.getZ(),
+                    "particle minecraft:sweep_attack ~ ~ ~ 0.4 0.4 0.4 0 3 force");
+        }
     }
 
     private void procs(ServerPlayer p, LivingEntity target, int depth) {
@@ -2059,6 +2216,7 @@ public class Gz {
         Style st = style(p);
         st.combo += points;
         st.timer = 100; // 5 секунд
+        comboStats(p);
         sendState(p);
     }
 
@@ -2078,10 +2236,19 @@ public class Gz {
     private void boost(LivingDamageEvent.Pre event) {
         if (!(event.getSource().getEntity() instanceof ServerPlayer p)) return;
         if (!(foe(event.getEntity()))) return;
-        float multiplier = 1 + Math.min(style(p).combo, 50) * 0.01f + 0.12f * count(p, FLINT.get());
+        float multiplier = 1 + Math.min(style(p).combo, 100) * 0.03f + 0.12f * count(p, FLINT.get());
         LivingEntity target = event.getEntity();
         if (target.getHealth() < target.getMaxHealth() * 0.3f) multiplier += 0.25f * count(p, SEAL.get());
         multiplier *= crit(p);
+        int frenzy = count(p, FRENZY.get());
+        if (frenzy > 0 && p.getRandom().nextFloat()
+                < Math.min(0.003f * Math.min(style(p).combo, 100) * frenzy * luck(p), 0.5f)) {
+            multiplier *= 4 + frenzy;
+            at(p.level(), target.getX(), target.getY() + 1, target.getZ(),
+                    "particle minecraft:enchanted_hit ~ ~ ~ 0.5 0.8 0.5 0.4 50 force");
+            at(p.level(), target.getX(), target.getY(), target.getZ(),
+                    "playsound minecraft:entity.player.attack.crit player @a ~ ~ ~ 1 0.6");
+        }
         if (!p.onGround()) multiplier += 0.25f;
         int id = classOf(p);
         var direct = event.getSource().getDirectEntity();
@@ -2158,7 +2325,10 @@ public class Gz {
 
     private void styleTick(MinecraftServer s, ServerPlayer p) {
         Style st = style(p);
-        if (st.timer > 0 && --st.timer == 0) st.combo = 0;
+        if (st.timer > 0 && --st.timer == 0) {
+            st.combo = 0;
+            comboStats(p);
+        }
         if (st.dodge > 0) {
             st.dodge--;
             reflect(p);
@@ -2272,7 +2442,7 @@ public class Gz {
     // три разных артефакта: чаще обычные, реже редкие и легендарные
     private int[] roll(ServerLevel level) {
         List<Item> common = List.of(LENS.get(), CLOVER.get(), BLEED.get(), FANG.get(), MAGNET.get(), SHIELD.get(), BEE.get(), BOOTS.get(), FLINT.get(), HEART.get(), SANDALS.get(), SOLES.get(), COIN.get());
-        List<Item> uncommon = List.of(CHAIN.get(), FEATHER.get(), HIVE.get(), DRONE.get(), HORNS.get(), AURA.get(), SIGIL.get(), FLYWHEEL.get(), VIAL.get(), GLASS.get(), ROCKETS.get(), BATTERY.get(), LEECH.get(), EYE.get(), THORNS.get(), HEEL.get(), RAM.get(), SCARF.get());
+        List<Item> uncommon = List.of(CHAIN.get(), FEATHER.get(), HIVE.get(), DRONE.get(), HORNS.get(), AURA.get(), SIGIL.get(), FLYWHEEL.get(), VIAL.get(), GLASS.get(), ROCKETS.get(), BATTERY.get(), LEECH.get(), EYE.get(), THORNS.get(), HEEL.get(), RAM.get(), SCARF.get(), METRONOME.get(), SNEAKERS.get(), ECHO.get(), FRENZY.get());
         List<Item> legendary = List.of(ANVIL.get(), WOLF.get(), WARD.get(), CANDLE.get(), POWDER.get(), SEAL.get(), ANCHOR.get());
         List<Integer> chosen = new ArrayList<>();
         while (chosen.size() < 3) {

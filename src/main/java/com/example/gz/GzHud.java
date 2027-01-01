@@ -20,7 +20,8 @@ import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 
 final class GzHud {
     // идёт забег, секунды, этап, до тайника, до босса, комбо, остаток комбо
-    static List<Integer> state = List.of(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0, -1, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0);
+    static final List<Integer> IDLE = List.of(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0, -1, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0);
+    static List<Integer> state = IDLE;
 
     static void register(IEventBus modBus) {
         modBus.addListener((RegisterHudLayersEvent e) -> e.registerAboveAll(
@@ -236,7 +237,7 @@ final class GzHud {
         g.fill(x - 6, y - 6, x + 92, y + 64, 0x70000000);
         big(g, letters[rank], x, y, 4f, colors[rank]);
         g.text(mc.font, words[rank], x, y + 36, colors[rank]);
-        g.text(mc.font, combo + " ударов  +" + Math.min(combo, 50) + "%", x, y + 46, 0xFFFFFFFF);
+        g.text(mc.font, combo + " ударов  +" + Math.min(combo, 100) * 3 + "%", x, y + 46, 0xFFFFFFFF);
         g.fill(x, y + 57, x + 84, y + 60, 0xFF333333);
         g.fill(x, y + 57, x + Math.min(84, state.get(6) * 84 / 100), y + 60, colors[rank]);
     }
