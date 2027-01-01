@@ -1,6 +1,8 @@
 package com.example.gz;
 
 import net.minecraft.commands.Commands;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.event.level.BlockEvent;
@@ -926,11 +928,13 @@ public class Gz {
         }
     }
 
+    private static final ResourceKey<DamageType> PROC =
+            ResourceKey.create(Registries.DAMAGE_TYPE, Identifier.fromNamespaceAndPath("gz", "proc"));
+
     private void wound(ServerPlayer p, LivingEntity target, float damage, int depth) {
         credit = p;
         creditDepth = depth;
-        target.invulnerableTime = 0;
-        target.hurtServer((ServerLevel) target.level(), target.level().damageSources().generic(), damage);
+        target.hurtServer((ServerLevel) target.level(), target.level().damageSources().source(PROC), damage);
         credit = null;
         creditDepth = 0;
     }
