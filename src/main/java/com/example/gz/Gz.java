@@ -160,8 +160,9 @@ public class Gz {
     private final Map<UUID, List<Mob>> cats = new HashMap<>();
     private final Map<UUID, List<Mob>> bees = new HashMap<>();
     private final Map<UUID, List<Mob>> drones = new HashMap<>();
-    private final Map<UUID, Mob> wolves = new HashMap<>();
-    private final Map<UUID, Integer> wolfDelay = new HashMap<>();
+    private record WolfSlot(UUID owner, int slot) {}
+    private final Map<WolfSlot, Mob> wolves = new HashMap<>();
+    private final Map<WolfSlot, Integer> wolfDelay = new HashMap<>();
     private final List<Anvil> anvils = new ArrayList<>();
     private Mob keeper;
 
@@ -350,6 +351,7 @@ public class Gz {
 
     static final DeferredItem<Item> SHOTGUN = ITEMS.registerSimpleItem("shotgun");
 
+    static final DeferredItem<Item> WHISTLE = ITEMS.registerSimpleItem("pack_whistle");
     static final DeferredItem<Item> AUTO_BOW = ITEMS.registerSimpleItem("auto_bow");
     static final DeferredItem<Item> AEGIS = ITEMS.registerSimpleItem("aegis");
 
@@ -399,7 +401,7 @@ public class Gz {
             ROCKETS, FANG, WARD, MAGNET, SHIELD, BLEED,
             ANVIL, HIVE, DRONE, WOLF, HORNS, AURA, LENS, CLOVER, SIGIL, FLYWHEEL, FEATHER, SPIT,
             METRONOME, SNEAKERS, ECHO, FRENZY, AEGIS,
-            CHOP_CHEST, CHOP_BOOTS, ARCHER_JACKET, ARCHER_BOOTS, STORM_CROWN, STORM_ROBE, GUARD_SHIELD, GUARD_HELM, GUARD_PLATE, GUARD_LEGS, SPEAR_CUIRASS, SPEAR_LEGS, MACE_HELM, MACE_BOOTS, ANGLER_HAT, ANGLER_WADERS, AUTO_BOW);
+            CHOP_CHEST, CHOP_BOOTS, ARCHER_JACKET, ARCHER_BOOTS, STORM_CROWN, STORM_ROBE, GUARD_SHIELD, GUARD_HELM, GUARD_PLATE, GUARD_LEGS, SPEAR_CUIRASS, SPEAR_LEGS, MACE_HELM, MACE_BOOTS, ANGLER_HAT, ANGLER_WADERS, AUTO_BOW, WHISTLE);
 
     static int index(Item item) {
         for (int i = 0; i < ARTIFACTS.size(); i++) {
@@ -415,6 +417,32 @@ public class Gz {
     private record Pending(int time, UUID player, String type, boolean elite, double x, double z, int hp) {}
 
     static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks("gz");
+    static final DeferredBlock<Block> BRIDGE = BLOCKS.registerBlock("infinite_block",
+            props -> new Block(props) {
+                @Override
+                protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState old, boolean moving) {
+                    super.onPlace(state, level, pos, old, moving);
+                    if (level instanceof ServerLevel server && !old.is(this)) server.scheduleTick(pos, this, 100);
+                }
+
+                @Override
+                protected void tick(BlockState state, ServerLevel level, BlockPos pos, net.minecraft.util.RandomSource random) {
+                    if (level.getBlockState(pos).is(this)) level.removeBlock(pos, false);
+                }
+            }, props -> props.strength(-1, 3600000).noLootTable().lightLevel(state -> 9)
+                    .pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK));
+    static final DeferredItem<Item> BRIDGE_ITEM = ITEMS.registerItem("infinite_block",
+            props -> new net.minecraft.world.item.BlockItem(BRIDGE.get(), props.stacksTo(1)) {
+                @Override
+                public net.minecraft.world.InteractionResult place(net.minecraft.world.item.context.BlockPlaceContext context) {
+                    ItemStack stack = context.getItemInHand();
+                    int original = stack.getCount();
+                    var result = super.place(context);
+                    stack.setCount(original);
+                    return result;
+                }
+            });
+
     static final DeferredBlock<Block> CACHE = BLOCKS.registerSimpleBlock("meteor_cache",
             props -> props.strength(-1, 3600000).lightLevel(state -> 12).noOcclusion());
 
@@ -502,6 +530,9 @@ public class Gz {
         SOUNDS.register(modBus);
         NeoForge.EVENT_BUS.addListener(this::openCache);
         NeoForge.EVENT_BUS.addListener(this::talk);
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.EntityStruckByLightningEvent e) -> {
+            if (e.getEntity().entityTags().contains("gz_rapper")) e.setCanceled(true);
+        });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.level.ExplosionEvent.Detonate e) -> {
             if (!running) return;
             // у алтаря арена не разрушается вовсе, порталы - нигде
@@ -524,7 +555,7 @@ public class Gz {
             clearCaches(e.getServer());
         });
         modBus.addListener((RegisterPayloadHandlersEvent e) -> {
-            var registrar = e.registrar("5");
+            var registrar = e.registrar("6");
             registrar.playToServer(MovePayload.TYPE, MovePayload.CODEC, this::move);
             registrar.playToClient(ItemsPayload.TYPE, ItemsPayload.CODEC);
 
@@ -617,7 +648,7 @@ public class Gz {
         SPEAR("Копейщик", Items.IRON_SPEAR, "Копьё", "+45% урона в ближнем бою с 3 блоков.", "Прорыв", "Рывок по взгляду и удар по врагам на пути.", 8),
         MACE("Булавоносец", Items.MACE, "Булава", "+50% урона в ближнем бою в воздухе.", "Подброс", "Взлёт для удара с высоты без урона от падения.", 9),
         FISHER("Рыбак", Items.TRIDENT, "Трезубец и удочка", "+30% к удаче для срабатывания эффектов.", "Невод", "Стягивает и замедляет врагов в радиусе 10 блоков.", 12),
-        CATS("Кошатник", Items.COD, "Два боевых кота", "Сам не атакует. +1 кот каждые 4 уровня, до 5.", "Кошачий зов", "На 8 с зовёт ещё 3 котов и ускоряет их атаки.", 18);
+        CATS("Кошатник", Items.COD, "Один боевой кот", "Сам не атакует. +1 кот каждые 3 уровня, до 5.", "Кошачий зов", "На 8 с зовёт ещё 3 котов и ускоряет их атаки.", 18);
 
         final String title, kit, passive, skill, info;
         final Item weapon;
@@ -686,6 +717,7 @@ public class Gz {
         if (role != Role.CATS) give(p, gear(role.weapon, role.title + " — " + role.kit, 0));
         if (role == Role.FISHER) give(p, gear(Items.FISHING_ROD, "Крюк", 0));
         give(p, multitool(p, 0));
+        give(p, gear(BRIDGE_ITEM.get(), "Бесконечный блок", 0));
         give(p, new ItemStack(HOME.get(), 2));
         applyStats(p);
         sync(p);
@@ -757,6 +789,8 @@ public class Gz {
     }
 
     private void beginRun(MinecraftServer s) {
+        run(s, "team add gz_run_cats");
+        run(s, "team modify gz_run_cats collisionRule never");
                 run(s, "kill @e[tag=gz_mob]");
                 running = true; bossAlive = false; owned.clear(); pending.clear(); ticks = 0; stage = 1;
         stolen.clear(); builds.clear(); herder = null;
@@ -1302,6 +1336,10 @@ public class Gz {
             mob.setNoAi(true);
             mob.setSilent(true);
             mob.setNoGravity(true);
+            if (all == cats) {
+                mob.noPhysics = true;
+                run(p.level().getServer(), "team join gz_run_cats " + mob.getStringUUID());
+            }
             list.add(mob);
         }
         return list;
@@ -1314,7 +1352,7 @@ public class Gz {
     private void catPack(ServerPlayer p, Hero h) {
         boolean rush = h.rush > 0;
         if (rush) h.rush--;
-        var pack = flock(cats, p, "cat", 2 + Math.min(3, h.level / 4) + (rush ? 3 : 0));
+        var pack = flock(cats, p, "cat", 1 + Math.min(4, h.level / 3) + summonBonus(p) + (rush ? 3 : 0));
         if (ticks % 2 != 0 || pack.isEmpty()) return;
         var prey = enemies(p, p.getBoundingBox().inflate(14)).stream()
                 .filter(e -> !(e instanceof ServerPlayer) && !p.isAlliedTo(e)
@@ -1355,7 +1393,7 @@ public class Gz {
         }
         if (h.role == Role.CATS) catPack(p, h);
         int hive = count(p, HIVE.get());
-        List<Mob> swarm = flock(bees, p, "bee", Math.min(2 * hive, 8));
+        List<Mob> swarm = flock(bees, p, "bee", hive == 0 ? 0 : Math.min(2 * hive, 8) + summonBonus(p));
         for (int i = 0; i < swarm.size(); i++) {
             double a = p.tickCount * 0.15 + i * Math.PI * 2 / swarm.size();
             double r = 2.2 * radius(p);
@@ -1369,7 +1407,7 @@ public class Gz {
         }
 
         int droneCount = count(p, DRONE.get());
-        int fleet = droneCount == 0 ? 0 : Math.min(droneCount + hero(p).level / 4, 8);
+        int fleet = droneCount == 0 ? 0 : Math.min(droneCount + hero(p).level / 4, 8) + summonBonus(p);
         List<Mob> flying = flock(drones, p, "allay", fleet);
         for (int i = 0; i < flying.size(); i++) {
             double a = i * Math.PI * 2 / flying.size();
@@ -1432,22 +1470,39 @@ public class Gz {
         }
     }
 
+    private int summonBonus(ServerPlayer p) {
+        return Math.min(3, count(p, WHISTLE.get()));
+    }
+
     private void wolf(ServerPlayer p) {
-        Mob wolf = wolves.get(p.getUUID());
-        if (count(p, WOLF.get()) == 0) return;
+        int amount = count(p, WOLF.get()) > 0 ? 1 + summonBonus(p) : 0;
+        for (int i = 0; i < 4; i++) {
+            WolfSlot key = new WolfSlot(p.getUUID(), i);
+            if (i < amount) {
+                wolfSlot(p, key);
+            } else {
+                Mob extra = wolves.remove(key);
+                if (extra != null) extra.discard();
+                wolfDelay.remove(key);
+            }
+        }
+    }
+
+    private void wolfSlot(ServerPlayer p, WolfSlot key) {
+        Mob wolf = wolves.get(key);
         if (wolf != null && wolf.isRemoved()) {
-            wolves.remove(p.getUUID());
+            wolves.remove(key);
             wolf = null;
         }
         if (wolf != null && !wolf.isAlive()) {
-            wolves.remove(p.getUUID());
-            wolfDelay.put(p.getUUID(), (int) (600 * haste(p)));
+            wolves.remove(key);
+            wolfDelay.put(key, (int) (600 * haste(p)));
             p.sendSystemMessage(Component.literal("Волк пал. Он вернётся позже"));
             return;
         }
-        int wait = wolfDelay.getOrDefault(p.getUUID(), 0);
+        int wait = wolfDelay.getOrDefault(key, 0);
         if (wait > 0) {
-            wolfDelay.put(p.getUUID(), wait - 1);
+            wolfDelay.put(key, wait - 1);
             return;
         }
         int total = 0;
@@ -1455,10 +1510,10 @@ public class Gz {
         double health = 40 + 8 * total + 15 * hero(p).level;
         if (wolf == null || wolf.level() != p.level()) {
             if (wolf != null) wolf.discard();
-            wolf = create(p.level(), "wolf", p.getX() + 1, p.getY(), p.getZ(), "gz_pet");
+            wolf = create(p.level(), "wolf", p.getX() + (key.slot() % 2 == 0 ? 1 : -1), p.getY(), p.getZ() + (key.slot() < 2 ? 1 : -1), "gz_pet");
             if (!(wolf instanceof TamableAnimal pet)) return;
             pet.tame(p);
-            wolves.put(p.getUUID(), wolf);
+            wolves.put(key, wolf);
             base(wolf, Attributes.MAX_HEALTH, health);
             wolf.setHealth((float) health);
         }
@@ -3179,7 +3234,7 @@ public class Gz {
     }
 
     private static List<Item> uncommon() {
-        return List.of(AUTO_BOW.get(), FEATHER.get(), HIVE.get(), DRONE.get(), HORNS.get(), AURA.get(), SIGIL.get(), FLYWHEEL.get(), ROCKETS.get(), BATTERY.get(), LEECH.get(), THORNS.get(), HEEL.get(), SCARF.get(), METRONOME.get(), SNEAKERS.get(), ECHO.get(), FRENZY.get());
+        return List.of(WHISTLE.get(), AUTO_BOW.get(), FEATHER.get(), HIVE.get(), DRONE.get(), HORNS.get(), AURA.get(), SIGIL.get(), FLYWHEEL.get(), ROCKETS.get(), BATTERY.get(), LEECH.get(), THORNS.get(), HEEL.get(), SCARF.get(), METRONOME.get(), SNEAKERS.get(), ECHO.get(), FRENZY.get());
     }
 
     private static List<Item> legendary() {
