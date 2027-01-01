@@ -16,6 +16,8 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.RegisterHudLayersEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.gui.components.inventory.SlotWidget;
+import net.minecraft.world.inventory.Slot;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 
@@ -221,11 +223,22 @@ final class GzHud {
 
     // R над предметом в инвентаре отправляет его в гриндер
     private static void key(ScreenEvent.KeyPressed.Pre event) {
-        if (!(event.getScreen() instanceof InventoryScreen screen) || event.getKeyCode() != InputConstants.KEY_R) return;
-        var slot = screen.getSlotUnderMouse();
+        if (!(event.getScreen() instanceof InventoryScreen screen) || event.getKey() != InputConstants.KEY_R) return;
+        var slot = hovered(screen);
         if (slot == null || !slot.hasItem()) return;
         ClientPacketDistributor.sendToServer(new MovePayload(1000 + slot.index));
         event.setCanceled(true);
+    }
+
+    // метод выбора слота под курсором закрыт, берём его через рефлексию
+    private static Slot hovered(InventoryScreen screen) {
+        try {
+            var method = AbstractContainerScreen.class.getDeclaredMethod("getHoveredSlot");
+            method.setAccessible(true);
+            return method.invoke(screen) instanceof SlotWidget widget ? widget.slot() : null;
+        } catch (ReflectiveOperationException e) {
+            return null;
+        }
     }
 
     private static void click(ScreenEvent.MouseButtonPressed.Pre event) {
