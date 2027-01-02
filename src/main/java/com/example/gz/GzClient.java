@@ -177,8 +177,12 @@ public class GzClient {
         }
 
         if (state == 2) {
-            p.setDeltaMovement(0, -1.6, 0);
             if (p.onGround()) setState(p, 0);
+            else {
+                if (p.isFallFlying()) p.stopFallFlying();
+                p.resetFallDistance();
+                p.setDeltaMovement(0, Math.max(-3.6, Math.min(-1.6, p.getDeltaMovement().y - 0.12)), 0);
+            }
             return;
         }
 

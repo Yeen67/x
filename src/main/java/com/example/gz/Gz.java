@@ -503,6 +503,8 @@ public class Gz {
     private static class Style {
         int combo, timer, comboDelay, slideTicks, dodge, dodgeCooldown;
         int move; // 0 ничего, 1 подкат, 2 удар вниз
+        int landingGrace;
+        double divePeak;
         double peak; // высшая точка полёта
     }
 
@@ -555,8 +557,32 @@ public class Gz {
             registrar.playToClient(StatePayload.TYPE, StatePayload.CODEC);
             registrar.playToClient(ChoicePayload.TYPE, ChoicePayload.CODEC);
         });
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.tick.EntityTickEvent.Pre e) -> {
+            if (!orbits.isEmpty() && orbits.containsKey(e.getEntity())) e.setCanceled(true);
+        });
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.EntityInvulnerabilityCheckEvent e) -> {
+            if (!orbits.containsKey(e.getEntity())) return;
+            e.setInvulnerable(true);
+            if (e.getSource().getEntity() instanceof ServerPlayer p) launchCrystal(e.getEntity(), p);
+        });
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.ProjectileImpactEvent e) -> {
+            if (e.getRayTraceResult() instanceof net.minecraft.world.phys.EntityHitResult hit
+                    && orbits.containsKey(hit.getEntity()) && e.getProjectile().getOwner() instanceof ServerPlayer p) {
+                launchCrystal(hit.getEntity(), p);
+                e.setCanceled(true);
+                if (e.getProjectile().entityTags().contains("gz_arrow")) e.getProjectile().discard();
+            }
+        });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.AttackEntityEvent e) -> {
+            if (orbits.containsKey(e.getTarget()) && e.getEntity() instanceof ServerPlayer p) {
+                launchCrystal(e.getTarget(), p);
+                e.setCanceled(true);
+                return;
+            }
             if (running && e.getEntity() instanceof ServerPlayer p && hero(p).role == Role.CATS) e.setCanceled(true);
+        });
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.living.LivingFallEvent e) -> {
+            if (e.getEntity() instanceof ServerPlayer p && style(p).move == 2) e.setDamageMultiplier(0);
         });
         NeoForge.EVENT_BUS.addListener(this::dodge);
         NeoForge.EVENT_BUS.addListener(this::boost);
@@ -1219,6 +1245,97 @@ public class Gz {
         }
     }
 
+    private static class Orbit {
+        final Entity crystal;
+        final Vec3 home;
+        final boolean temporary;
+        Vec3 aim;
+        int delay;
+        Orbit(Entity crystal, boolean temporary) {
+            this.crystal = crystal;
+            this.home = crystal.position();
+            this.temporary = temporary;
+        }
+    }
+
+    private final Map<Entity, Orbit> orbits = new java.util.LinkedHashMap<>();
+    private boolean orbitStarted;
+
+    private void clearOrbits() {
+        for (Orbit o : orbits.values()) {
+            if (o.crystal.isRemoved()) continue;
+            if (o.temporary || o.aim != null) o.crystal.discard();
+            else o.crystal.teleportTo(o.home.x, o.home.y, o.home.z);
+        }
+        orbits.clear();
+        orbitStarted = false;
+    }
+
+    private void launchCrystal(Entity crystal, ServerPlayer player) {
+        Orbit o = orbits.get(crystal);
+        if (o == null || o.aim != null || player.level() != crystal.level() || player.isSpectator()) return;
+        o.aim = player.position().add(0, 0.9, 0);
+        o.delay = 12;
+        at(player.level(), o.aim.x, o.aim.y, o.aim.z,
+                "playsound minecraft:block.amethyst_block.chime player @a ~ ~ ~ 1 0.65");
+    }
+
+    private void orbitTick(ServerLevel end, EnderDragon dragon) {
+        if (!orbitStarted || ticks % 40 == 0) {
+            for (Entity e : end.getAllEntities()) {
+                if (!e.isRemoved() && kind(e).equals("end_crystal") && Math.hypot(e.getX(), e.getZ()) <= 96)
+                    orbits.computeIfAbsent(e, key -> new Orbit(key, false));
+            }
+            if (!orbitStarted && orbits.isEmpty()) {
+                for (int i = 0; i < 6; i++) {
+                    Entity crystal = display(end, "end_crystal", dragon.position().add(0, 6, 0));
+                    if (crystal != null) orbits.put(crystal, new Orbit(crystal, true));
+                }
+            }
+            orbitStarted = true;
+        }
+        int count = 0;
+        for (var o : orbits.values()) if (o.aim == null) count++;
+        int i = 0;
+        for (var it = orbits.values().iterator(); it.hasNext();) {
+            Orbit o = it.next();
+            Entity crystal = o.crystal;
+            if (crystal.isRemoved()) { it.remove(); continue; }
+            if (o.aim == null) {
+                double angle = ticks * 0.036 + (2 * Math.PI * i++ / Math.max(1, count));
+                crystal.teleportTo(dragon.getX() + 10 * Math.cos(angle),
+                        dragon.getY() + 4 + 2.5 * Math.sin(2 * angle), dragon.getZ() + 10 * Math.sin(angle));
+                continue;
+            }
+            Vec3 pos = crystal.position().add(0, 1, 0);
+            Vec3 delta = o.aim.subtract(pos);
+            if (o.delay-- > 0) {
+                if (o.delay % 3 == 0) at(end, o.aim.x, o.aim.y - 0.6, o.aim.z,
+                        "particle minecraft:electric_spark ~ ~ ~ 0.6 0.1 0.6 0.05 20 force");
+                continue;
+            }
+            Vec3 next = pos.add(delta.normalize().scale(Math.min(1.6, delta.length())));
+            crystal.teleportTo(next.x, next.y - 1, next.z);
+            if (ticks % 2 == 0) at(end, next.x, next.y, next.z,
+                    "particle minecraft:dragon_breath ~ ~ ~ 0.25 0.25 0.25 0.01 8 force");
+            boolean hit = false;
+            for (ServerPlayer p : end.players()) {
+                if (!p.isAlive() || p.isSpectator() || p.isCreative()) continue;
+                var box = p.getBoundingBox().inflate(0.7);
+                if (box.contains(pos) || box.clip(pos, next).isPresent()) {
+                    p.hurtServer(end, end.damageSources().mobAttack(dragon), 8f);
+                    hit = true;
+                    break;
+                }
+            }
+            if (hit || delta.length() <= 1.6) {
+                at(end, next.x, next.y, next.z, "particle minecraft:end_rod ~ ~ ~ 0.35 0.35 0.35 0.12 25 force");
+                crystal.discard();
+                it.remove();
+            }
+        }
+    }
+
     private Mob sentinel;
     private EnderDragon finalDragon;
     private boolean dragonDefeated;
@@ -1226,6 +1343,8 @@ public class Gz {
     private final java.util.Set<UUID> crossed = new java.util.HashSet<>();
 
     private void resetFinale() {
+        clearOrbits();
+        clearArmorRain();
         if (sentinel != null && sentinel.isAlive()) sentinel.discard();
         sentinel = null;
         finalDragon = null;
@@ -1364,12 +1483,16 @@ public class Gz {
             stop(s, "Эндер-дракон повержен! Забег завершён за " + ticks / 1200 + " мин " + ticks / 20 % 60 + " с.");
             return;
         }
-        if (finalDragon != null && !finalDragon.isRemoved()) return;
+        if (finalDragon != null && !finalDragon.isRemoved()) {
+            orbitTick(end, finalDragon);
+            return;
+        }
         if (players.stream().noneMatch(p -> crossed.contains(p.getUUID()) && p.level() == end && p.isAlive()
                 && !p.isSpectator() && Math.hypot(p.getX(), p.getZ()) < 128)) return;
         for (Entity entity : end.getAllEntities()) {
             if (entity instanceof EnderDragon dragon && dragon.isAlive()) {
                 finalDragon = dragon;
+                orbitTick(end, dragon);
                 dragonWait = 0;
                 return;
             }
@@ -2800,6 +2923,7 @@ public class Gz {
 
         if (!running || players.isEmpty()) return;
         ticks++;
+        armorTick(players);
         if (quest == 9) return;
 
         for (Iterator<Pending> it = pending.iterator(); it.hasNext(); ) {
@@ -2913,7 +3037,7 @@ public class Gz {
         }
         if (!p.onGround() && !p.isInWater()) {
             double drop = style(p).peak - p.getY();
-            if (drop > 1.5 && drop < 64 && count(p, MACE_HELM.get()) > 0)
+            if (drop > 1.5 && count(p, MACE_HELM.get()) > 0)
                 h.impact = Math.max(h.impact, (float) Math.min(drop, 12));
         }
     }
@@ -3297,8 +3421,8 @@ public class Gz {
         if (p.getMainHandItem().is(Items.MACE) && direct == p) {
             multiplier += 0.05f * totalArtifacts(p);
             double fall = style(p).peak - p.getY();
-            if (!p.onGround() && fall > 1.5) {
-                multiplier += 0.15f * (float) Math.min(fall, 20);
+            if (style(p).move != 2 && !p.onGround() && fall > 1.5) {
+                multiplier += 0.15f * (float) Math.min(fall, 80);
                 smash(p, fall, target);
                 style(p).peak = p.getY();
             }
@@ -3410,8 +3534,20 @@ public class Gz {
             }
             return;
         }
-        // клиент отменяет удар вниз сразу при касании земли - урон наносим здесь
-        if (st.move == 2 && payload.state() == 0 && !p.isInWater()) land(p);
+        if (st.move == 2 && payload.state() != 2) {
+            if (p.onGround() && !p.isInWater()) land(p);
+            else if (payload.state() == 0 && !p.isInWater() && !p.isPassenger()
+                    && p.isAlive() && !p.getAbilities().flying && p.getDeltaMovement().y <= 0) {
+                // The client's landing notification can arrive before the position update.
+                st.landingGrace = 4;
+                return;
+            }
+        }
+        if (payload.state() == 2 && st.move != 2) {
+            st.divePeak = Math.max(p.getY(), st.peak);
+            st.landingGrace = 0;
+            p.resetFallDistance();
+        }
         st.move = Math.max(0, Math.min(payload.state(), 2));
         st.slideTicks = 0;
         p.setForcedPose(st.move == 1 ? Pose.SWIMMING : null);
@@ -3456,9 +3592,13 @@ public class Gz {
                 }
             }
         } else if (st.move == 2) {
-            // у булавы высоту падения не сбрасываем: от неё зависит удар
-            p.resetFallDistance();
-            if (p.onGround()) land(p);
+            st.divePeak = Math.max(st.divePeak, p.getY());
+            if (p.isInWater() || !p.isAlive() || p.isPassenger() || p.getAbilities().flying) st.move = 0;
+            else {
+                p.resetFallDistance();
+                if (p.onGround()) land(p);
+                else if (st.landingGrace > 0 && --st.landingGrace == 0) st.move = 0;
+            }
         }
         int boots = count(p, MACE_BOOTS.get());
         if (running && boots > 0 && p.onGround() && st.peak - p.getY() >= 2) {
@@ -3472,11 +3612,13 @@ public class Gz {
 
     private void land(ServerPlayer p) {
         Style st = style(p);
+        double height = Math.clamp(st.divePeak - p.getY(), 0.0, 80.0);
+        p.resetFallDistance();
         if (p.getMainHandItem().is(Items.MACE)) {
-            smash(p, st.peak - p.getY(), null);
+            smash(p, height, null);
         } else {
             int anchors = count(p, ANCHOR.get());
-            hitAround(p, (3.5 + anchors) * radius(p), 6f + 4f * anchors);
+            hitAround(p, (3.5 + anchors + height * 0.06) * radius(p), 6f + 4f * anchors + (float) height * 0.5f);
         }
         at(p.level(), p.getX(), p.getY() + 0.2, p.getZ(), "particle minecraft:explosion ~ ~ ~ 1.5 0 1.5 0 12 force");
         st.move = 0;
@@ -3491,7 +3633,7 @@ public class Gz {
     private void smash(ServerPlayer p, double fall, LivingEntity skip) {
         ServerLevel level = p.level();
         int anchors = count(p, ANCHOR.get());
-        double height = Math.max(0, Math.min(fall, 20));
+        double height = Math.max(0, Math.min(fall, 80));
         float damage = (float) (8 + 4 * stage + 2.5 * height)
                 * (1 + 0.05f * totalArtifacts(p) + 0.25f * anchors);
         double r = (3.5 + anchors + height * 0.15) * radius(p);
@@ -3537,6 +3679,141 @@ public class Gz {
     private void at(ServerLevel level, double x, double y, double z, String command) {
         run(level.getServer(), String.format(Locale.ROOT, "execute in %s positioned %.2f %.2f %.2f run ",
                 level.dimension().identifier(), x, y, z) + command);
+    }
+
+    private static final EquipmentSlot[] DROP_SLOTS = {EquipmentSlot.HEAD, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+    private static final Item[][] ARMOR_LOOT = {
+        {Items.LEATHER_HELMET, Items.COPPER_HELMET, Items.CHAINMAIL_HELMET, Items.GOLDEN_HELMET,
+                Items.IRON_HELMET, Items.DIAMOND_HELMET, Items.NETHERITE_HELMET, Items.TURTLE_HELMET},
+        {Items.LEATHER_LEGGINGS, Items.COPPER_LEGGINGS, Items.CHAINMAIL_LEGGINGS, Items.GOLDEN_LEGGINGS,
+                Items.IRON_LEGGINGS, Items.DIAMOND_LEGGINGS, Items.NETHERITE_LEGGINGS},
+        {Items.LEATHER_BOOTS, Items.COPPER_BOOTS, Items.CHAINMAIL_BOOTS, Items.GOLDEN_BOOTS,
+                Items.IRON_BOOTS, Items.DIAMOND_BOOTS, Items.NETHERITE_BOOTS}
+    };
+
+    private static final class ArmorRain {
+        final ServerLevel level;
+        final LivingEntity stand;
+        final Vec3 center;
+        final Map<UUID, Integer> progress = new HashMap<>();
+        final java.util.Set<UUID> received = new java.util.HashSet<>();
+        int life = 1800;
+        double height;
+
+        ArmorRain(ServerLevel level, LivingEntity stand, Vec3 center, double height) {
+            this.level = level;
+            this.stand = stand;
+            this.center = center;
+            this.height = height;
+        }
+    }
+
+    private ArmorRain rain;
+    private int armorDelay = 1200;
+
+    private void clearArmorRain() {
+        if (rain != null) rain.stand.discard();
+        rain = null;
+        armorDelay = 1200;
+    }
+
+    private void dropArmor(ServerPlayer player) {
+        ServerLevel level = player.level();
+        var random = level.getRandom();
+        for (int attempt = 0; attempt < 12; attempt++) {
+            double angle = random.nextDouble() * Math.PI * 2;
+            int x = player.getBlockX() + (int) (Math.cos(angle) * 11);
+            int z = player.getBlockZ() + (int) (Math.sin(angle) * 11);
+            int y = floorY(level, x, z, player.getBlockY());
+            BlockPos floor = new BlockPos(x, y - 1, z);
+            if (Math.abs(y - player.getY()) > 16 || !level.getBlockState(floor).isSolid()
+                    || !level.getBlockState(floor.above()).isAir() || !level.getBlockState(floor.above(2)).isAir()) continue;
+            Vec3 center = new Vec3(x + 0.5, y, z + 0.5);
+            int height = 0;
+            while (height < 38 && level.getBlockState(floor.above(height + 3)).isAir()) height++;
+            if (height < 3) continue;
+            Entity entity = display(level, "armor_stand", center.add(0, height, 0));
+            if (!(entity instanceof LivingEntity stand)) return;
+            run(level.getServer(), "data merge entity " + stand.getStringUUID()
+                    + " {Marker:1b,Invulnerable:1b,NoGravity:1b,DisabledSlots:4144959}");
+            stand.setNoGravity(true);
+            stand.setInvulnerable(true);
+            stand.setCustomNameVisible(true);
+            stand.setCustomName(Component.literal("Снаряжение ↓").withColor(0xFFCE55));
+            for (int i = 0; i < DROP_SLOTS.length; i++) {
+                Item[] pool = ARMOR_LOOT[i];
+                ItemStack piece = new ItemStack(pool[random.nextInt(pool.length)]);
+                if (random.nextBoolean()) {
+                    var choices = List.of(net.minecraft.world.item.enchantment.Enchantments.PROTECTION,
+                            net.minecraft.world.item.enchantment.Enchantments.UNBREAKING,
+                            net.minecraft.world.item.enchantment.Enchantments.FIRE_PROTECTION,
+                            net.minecraft.world.item.enchantment.Enchantments.PROJECTILE_PROTECTION,
+                            net.minecraft.world.item.enchantment.Enchantments.THORNS);
+                    var enchantment = level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT)
+                            .getOrThrow(choices.get(random.nextInt(choices.size())));
+                    piece.enchant(enchantment, 1 + random.nextInt(enchantment.value().getMaxLevel()));
+                }
+                stand.setItemSlot(DROP_SLOTS[i], piece);
+            }
+            rain = new ArmorRain(level, stand, center, height);
+            say(level.getServer(), "Падает стойка с бронёй! Координаты: " + x + " " + y + " " + z);
+            return;
+        }
+    }
+
+    private void armorTick(List<ServerPlayer> players) {
+        if (quest == 9) {
+            if (rain != null) clearArmorRain();
+            return;
+        }
+        if (rain == null) {
+            if (--armorDelay > 0) return;
+            var active = players.stream().filter(p -> p.isAlive() && !p.isSpectator()).toList();
+            if (active.isEmpty()) return;
+            var random = active.get(0).getRandom();
+            dropArmor(active.get(random.nextInt(active.size())));
+            armorDelay = rain == null ? 200 : 1800 + random.nextInt(1201);
+            return;
+        }
+        ArmorRain a = rain;
+        if (a.stand.isRemoved() || --a.life <= 0) {
+            a.stand.discard();
+            rain = null;
+            return;
+        }
+        Vec3 c = a.center;
+        if (a.height > 0) {
+            a.height = Math.max(0, a.height - 0.65);
+            a.stand.teleportTo(c.x, c.y + a.height, c.z);
+            at(a.level, c.x, c.y + a.height + 1, c.z, "particle minecraft:end_rod ~ ~ ~ 0.3 0.5 0.3 0.02 5 force");
+            if (a.height == 0) a.stand.setCustomName(Component.literal("Броня • 10 с в кругу").withColor(0xFFCE55));
+            return;
+        }
+        if (ticks % 6 == 0) for (int i = 0; i < 36; i++) {
+            double angle = Math.PI * i / 18;
+            at(a.level, c.x + 4 * Math.cos(angle), c.y + 0.2, c.z + 4 * Math.sin(angle),
+                    "particle minecraft:happy_villager ~ ~ ~ 0 0 0 0 1 force");
+        }
+        var inside = new java.util.HashSet<UUID>();
+        for (ServerPlayer p : players) {
+            UUID id = p.getUUID();
+            if (p.level() != a.level || !p.isAlive() || p.isSpectator() || a.received.contains(id)
+                    || Math.abs(p.getY() - c.y) > 2 || Math.hypot(p.getX() - c.x, p.getZ() - c.z) > 4) continue;
+            inside.add(id);
+            int progress = a.progress.merge(id, 1, Integer::sum);
+            if (progress >= 200) {
+                a.received.add(id);
+                for (var slot : DROP_SLOTS) give(p, a.stand.getItemBySlot(slot).copy());
+                p.sendSystemMessage(Component.literal("Получены шлем, поножи и ботинки!").withColor(0xFFCE55));
+            } else if (progress % 10 == 1) {
+                p.sendSystemMessage(Component.literal("Стойка • осталось " + ((219 - progress) / 20) + " с"), true);
+            }
+        }
+        a.progress.keySet().retainAll(inside);
+        if (!a.received.isEmpty() && players.stream().filter(p -> !p.isSpectator()).allMatch(p -> a.received.contains(p.getUUID()))) {
+            a.stand.discard();
+            rain = null;
+        }
     }
 
     private void meteorTick() {

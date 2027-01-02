@@ -157,18 +157,23 @@ final class GzHud {
     private static void experience(GuiGraphicsExtractor g) {
         if (state.get(0) == 0) return;
         Minecraft mc = Minecraft.getInstance();
-        int y = g.guiHeight() - 36;
+        int right = g.guiWidth() - 6, y = g.guiHeight() - 99;
+        int left = right - 112;
+        g.fill(left - 4, y - 4, right + 3, y + 44, 0xA0101524);
         if (state.get(16) >= 0) {
             var role = Gz.Role.values()[state.get(16)];
             int cd = state.get(17);
             String weapon = role == Gz.Role.CATS || state.get(18) == 0 ? "" : " +" + state.get(18);
-            g.text(mc.font, role.title + weapon + "  [R] " + role.skill + (cd > 0 ? " " + cd + " с" : " ✓"),
-                    6, y - 12, cd > 0 ? 0xFFBBBBBB : 0xFF66FFCC);
+            g.text(mc.font, role.title + weapon, left, y, 0xFFFFDC86);
+            String skill = "[R] " + role.skill + (cd > 0 ? " " + cd + "с" : " ✓");
+            g.text(mc.font, skill, right - mc.font.width(skill), y + 11, cd > 0 ? 0xFFBBBBBB : 0xFF66FFCC);
         }
-        String text = "Уровень " + state.get(18) + (state.get(21) > 0 ? "  [G] прокачка: " + state.get(21) : "");
-        g.text(mc.font, text, 6, y, state.get(21) > 0 ? 0xFF55FF55 : 0xFFFFFFFF);
-        g.fill(6, y + 12, 106, y + 18, 0xFF222222);
-        g.fill(6, y + 12, 6 + Math.min(100, state.get(19) * 100 / Math.max(state.get(20), 1)), y + 18, 0xFF22DD66);
+        String text = "Ур. " + state.get(18) + (state.get(21) > 0 ? " [G] +" + state.get(21) : "");
+        String xp = state.get(19) + "/" + state.get(20);
+        g.text(mc.font, text, left, y + 23, state.get(21) > 0 ? 0xFF55FF55 : 0xFFFFFFFF);
+        g.text(mc.font, xp, right - mc.font.width(xp), y + 23, 0xFFB4EACB);
+        g.fill(left, y + 35, right, y + 40, 0xFF283343);
+        g.fill(left, y + 35, left + Math.min(112, state.get(19) * 112 / Math.max(state.get(20), 1)), y + 40, 0xFF22DD66);
     }
 
     private static void aegisLine(GuiGraphicsExtractor g) {
@@ -290,7 +295,7 @@ final class GzHud {
         while (rank + 1 < from.length && combo >= from[rank + 1]) rank++;
 
         int x = g.guiWidth() - 96;
-        int y = g.guiHeight() / 3;
+        int y = Math.max(4, Math.min(g.guiHeight() / 3, g.guiHeight() - 170));
         g.fill(x - 6, y - 6, x + 92, y + 64, 0x70000000);
         big(g, letters[rank], x, y, 4f, colors[rank]);
         g.text(mc.font, words[rank], x, y + 36, colors[rank]);
