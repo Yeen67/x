@@ -558,23 +558,30 @@ public class Gz {
             registrar.playToClient(ChoicePayload.TYPE, ChoicePayload.CODEC);
         });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.tick.EntityTickEvent.Pre e) -> {
-            if (!orbits.isEmpty() && orbits.containsKey(e.getEntity())) e.setCanceled(true);
+            if (e.getEntity().level() instanceof ServerLevel && !orbits.isEmpty() && orbits.containsKey(e.getEntity())) e.setCanceled(true);
         });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.EntityInvulnerabilityCheckEvent e) -> {
+            if (!(e.getEntity().level() instanceof ServerLevel)) return;
+            if (rain != null && rain.stand == e.getEntity()) {
+                e.setInvulnerable(true);
+                return;
+            }
             if (!orbits.containsKey(e.getEntity())) return;
             e.setInvulnerable(true);
             if (e.getSource().getEntity() instanceof ServerPlayer p) launchCrystal(e.getEntity(), p);
         });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.ProjectileImpactEvent e) -> {
-            if (e.getRayTraceResult() instanceof net.minecraft.world.phys.EntityHitResult hit
+            if (e.getProjectile().level() instanceof ServerLevel && e.getRayTraceResult() instanceof net.minecraft.world.phys.EntityHitResult hit
                     && orbits.containsKey(hit.getEntity()) && e.getProjectile().getOwner() instanceof ServerPlayer p) {
                 launchCrystal(hit.getEntity(), p);
-                e.setCanceled(true);
-                if (e.getProjectile().entityTags().contains("gz_arrow")) e.getProjectile().discard();
+                if (e.getProjectile().entityTags().contains("gz_arrow")) {
+                    e.setCanceled(true);
+                    e.getProjectile().discard();
+                }
             }
         });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.AttackEntityEvent e) -> {
-            if (orbits.containsKey(e.getTarget()) && e.getEntity() instanceof ServerPlayer p) {
+            if (e.getEntity() instanceof ServerPlayer p && orbits.containsKey(e.getTarget())) {
                 launchCrystal(e.getTarget(), p);
                 e.setCanceled(true);
                 return;
@@ -3737,7 +3744,6 @@ public class Gz {
             run(level.getServer(), "data merge entity " + stand.getStringUUID()
                     + " {Marker:1b,Invulnerable:1b,NoGravity:1b,DisabledSlots:4144959}");
             stand.setNoGravity(true);
-            stand.setInvulnerable(true);
             stand.setCustomNameVisible(true);
             stand.setCustomName(Component.literal("Снаряжение ↓").withColor(0xFFCE55));
             for (int i = 0; i < DROP_SLOTS.length; i++) {
