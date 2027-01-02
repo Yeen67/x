@@ -649,6 +649,10 @@ public class Gz {
                 buildGolem(online.get(0));
                 return 1;
             }))
+            .then(Commands.literal("squid").executes(c -> {
+                if (!running || quest == 9 || squid != null) return 0;
+                return spawnSquid(c.getSource().getPlayerOrException()) ? 1 : 0;
+            }))
             .then(Commands.literal("skater").executes(c -> {
                 var online = c.getSource().getServer().getPlayerList().getPlayers();
                 if (!running || online.isEmpty() || rapper != null) return 0;
@@ -1069,6 +1073,7 @@ public class Gz {
                     if (other.level() == mob.level() && other.isAlive() && !other.isCreative() && !other.isSpectator()
                             && mob.distanceToSqr(other) < mob.distanceToSqr(closest)) closest = other;
                 }
+                if (mob == sentinel || mob == squid || mob.entityTags().contains("gz_special")) continue;
                 mob.setTarget(closest);
                 mob.getNavigation().moveTo(closest, 1.1);
             }
@@ -1078,7 +1083,7 @@ public class Gz {
     private void dropXp(LivingEntity dead) {
         if (!(dead.level() instanceof ServerLevel level)) return;
         String name = dead.getName().getString();
-        int amount = name.equals(BOSS) ? 25 : name.startsWith(ELITE) ? 5 : 1;
+        int amount = dead == squid ? 18 : name.equals(BOSS) ? 25 : name.startsWith(ELITE) ? 5 : 1;
         level.addFreshEntity(new ItemEntity(level, dead.getX(), dead.getY() + 0.5, dead.getZ(),
                 new ItemStack(SHARD.get(), amount)));
         if (name.endsWith("Взрывной")) {
@@ -1352,6 +1357,7 @@ public class Gz {
     private void resetFinale() {
         clearOrbits();
         clearArmorRain();
+        clearRaiders();
         if (sentinel != null && sentinel.isAlive()) sentinel.discard();
         sentinel = null;
         finalDragon = null;
@@ -1427,6 +1433,7 @@ public class Gz {
         crossed.add(p.getUUID());
         if (quest == 8) {
             quest = 9;
+            clearRaiders();
             pending.clear();
             endEvent();
             say(end.getServer(), "Финал! Разрушьте кристаллы и победите Эндер-дракона.");
@@ -1465,10 +1472,22 @@ public class Gz {
                     }
                 }
             }
+            if (sentinel instanceof net.minecraft.world.entity.monster.warden.Warden warden) {
+                var brain = warden.getBrain();
+                brain.eraseMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.IS_EMERGING);
+                if (warden.getPose() == Pose.EMERGING || warden.getPose() == Pose.DIGGING)
+                    warden.setPose(Pose.STANDING);
+                if (ticks % 20 == 0 || !brain.hasMemoryValue(net.minecraft.world.entity.ai.memory.MemoryModuleType.DIG_COOLDOWN))
+                    brain.setMemoryWithExpiry(net.minecraft.world.entity.ai.memory.MemoryModuleType.DIG_COOLDOWN, net.minecraft.util.Unit.INSTANCE, 1200L);
+                LivingEntity current = brain.getMemory(net.minecraft.world.entity.ai.memory.MemoryModuleType.ATTACK_TARGET).orElse(null);
+                if (current == null || !current.isAlive() || current.level() != world || current.distanceToSqr(warden) > 48 * 48)
+                    near.stream().filter(p -> !p.isCreative() && !inDome(p))
+                            .min(java.util.Comparator.comparingDouble(warden::distanceToSqr)).ifPresent(warden::setAttackTarget);
+            }
             if (sentinel != null && ticks % 40 == 0) {
                 if (!sentinel.blockPosition().closerThan(questPos, 32) || sentinel.getY() < questPos.getY() - 4)
                     sentinel.teleportTo(questPos.getX() + 0.5, questPos.getY(), questPos.getZ() + 4.5);
-                sentinel.setTarget(near.get(0));
+
             }
         }
         if (quest < 8) return;
@@ -2618,6 +2637,233 @@ public class Gz {
     }
 
     // погонщик, големы и одичавшие мирные мобы
+    private Mob squid;
+    private Entity ink;
+    private Vec3 inkPos, inkGoal;
+    private int squidDelay = 3000, flight, inkTime, lonely;
+
+    private void clearSquid() {
+        if (ink != null) ink.discard();
+        if (squid != null && squid.isAlive()) squid.discard();
+        ink = null;
+        squid = null;
+        inkGoal = null;
+        flight = lonely = 0;
+        squidDelay = 4200;
+    }
+
+    private void clearRaiders() {
+        clearSquid();
+        squidDelay = 3000;
+        raiders.keySet().forEach(m -> { if (m.isAlive()) m.discard(); });
+        raiders.clear();
+    }
+
+    private boolean spawnSquid(ServerPlayer p) {
+        ServerLevel level = p.level();
+        squid = create(level, "glow_squid", p.getX() + 10, p.getY() + 9, p.getZ(), "gz_mob");
+        if (squid == null) return false;
+        squid.addTag("gz_special");
+        squid.setCustomName(Component.literal("Чернильный левиафан").withColor(0x64F3FF));
+        squid.setCustomNameVisible(true);
+        squid.setNoGravity(true);
+        squid.setNoAi(true);
+        squid.noPhysics = true;
+        squid.setGlowingTag(true);
+        base(squid, Attributes.SCALE, 4.5);
+        double hp = Math.min(1000, (200 + 50 * stage) * (1 + 0.4 * (level.players().size() - 1)));
+        base(squid, Attributes.MAX_HEALTH, hp);
+        squid.setHealth((float) hp);
+        flight = lonely = 0;
+        at(level, squid.getX(), squid.getY(), squid.getZ(),
+                "playsound minecraft:entity.elder_guardian.curse hostile @a ~ ~ ~ 1 0.6");
+        return true;
+    }
+
+    private void squidTick(List<ServerPlayer> players) {
+        if (squid == null) {
+            if (--squidDelay > 0) return;
+            var options = players.stream().filter(p -> p.isAlive() && !p.isSpectator() && !p.isCreative()
+                    && !inDome(p) && !p.level().dimensionType().hasCeiling()).toList();
+            if (options.isEmpty() || runMobs(players.get(0).level().getServer()).size() >= LIMIT
+                    || !spawnSquid(options.get(players.get(0).getRandom().nextInt(options.size())))) squidDelay = 100;
+            return;
+        }
+        if (squid.isRemoved() || !squid.isAlive()) { clearSquid(); return; }
+        squid.setAirSupply(300);
+        ServerLevel level = (ServerLevel) squid.level();
+        if (ink != null) flyInk(level);
+        ServerPlayer target = raidTarget(squid, players);
+        if (target == null) {
+            if (++lonely > 400) clearSquid();
+            return;
+        }
+        lonely = 0;
+        int phase = flight++ % 140;
+        double angle = flight * 0.027;
+        double dive = Math.clamp(Math.min((phase - 66) / 22.0, (138 - phase) / 18.0), 0.0, 1.0);
+        double r = 10 - 7 * dive;
+        Vec3 goal = target.position().add(r * Math.cos(angle), 9 + Math.sin(angle * 2) - 8 * dive, r * Math.sin(angle));
+        if (phase < 35 || phase >= 65) {
+            Vec3 step = goal.subtract(squid.position());
+            Vec3 next = squid.position().add(step.scale(Math.min(1, 0.72 / Math.max(0.01, step.length()))));
+            squid.teleportTo(next.x, next.y, next.z);
+        }
+        squid.setDeltaMovement(Vec3.ZERO);
+        Vec3 origin = squid.position().add(0, -0.5, 0);
+        if (phase == 35 && ink == null && squid.hasLineOfSight(target)) {
+            inkPos = origin;
+            inkGoal = target.position().add(0, 0.9, 0);
+            inkTime = -25;
+            ink = display(level, "item_display", inkPos);
+            if (ink != null) {
+                at(level, inkPos.x, inkPos.y, inkPos.z, "data merge entity " + ink.getStringUUID()
+                        + " {item:{id:\"minecraft:ink_sac\",count:1},billboard:\"center\",teleport_duration:1,"
+                        + "transformation:{translation:[0f,0f,0f],scale:[2f,2f,2f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f]}}");
+                at(level, inkPos.x, inkPos.y, inkPos.z,
+                        "playsound minecraft:entity.squid.squirt hostile @a ~ ~ ~ 1 0.6");
+            }
+        }
+    }
+
+    private void flyInk(ServerLevel level) {
+        if (ink.isRemoved()) { ink = null; return; }
+        if (++inkTime < 0) {
+            if (inkTime % 3 == 0) {
+                at(level, inkPos.x, inkPos.y, inkPos.z, "particle minecraft:squid_ink ~ ~ ~ 0.45 0.45 0.45 0.02 10 force");
+                at(level, inkGoal.x, inkGoal.y - 0.75, inkGoal.z, "particle minecraft:glow ~ ~ ~ 0.8 0.1 0.8 0.02 10 force");
+            }
+            return;
+        }
+        Vec3 delta = inkGoal.subtract(inkPos);
+        Vec3 next = inkPos.add(delta.normalize().scale(Math.min(0.24, delta.length())));
+        var clip = level.clip(new net.minecraft.world.level.ClipContext(inkPos, next,
+                net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, squid));
+        boolean impact = clip.getType() == HitResult.Type.BLOCK || delta.length() <= 0.24;
+        inkPos = clip.getType() == HitResult.Type.BLOCK ? clip.getLocation() : next;
+        ink.teleportTo(inkPos.x, inkPos.y, inkPos.z);
+        if (ticks % 2 == 0) at(level, inkPos.x, inkPos.y, inkPos.z,
+                "particle minecraft:squid_ink ~ ~ ~ 0.23 0.23 0.23 0.02 5 force");
+        for (ServerPlayer p : level.players()) if (!p.isSpectator() && !p.isCreative() && p.isAlive()
+                && p.getBoundingBox().inflate(0.65).contains(inkPos)) impact = true;
+        if (!impact) return;
+        at(level, inkPos.x, inkPos.y, inkPos.z, "particle minecraft:squid_ink ~ ~ ~ 1.1 0.6 1.1 0.15 90 force");
+        for (ServerPlayer p : level.players()) {
+            if (!p.isAlive() || p.isSpectator() || p.isCreative() || inDome(p)
+                    || p.getBoundingBox().distanceToSqr(inkPos) > 9) continue;
+            if (level.clip(new net.minecraft.world.level.ClipContext(inkPos, p.getEyePosition(),
+                    net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                    net.minecraft.world.level.ClipContext.Fluid.NONE, squid)).getType() == HitResult.Type.BLOCK) continue;
+            if (p.hurtServer(level, level.damageSources().mobAttack(squid), 8 + stage))
+                p.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 45, 0));
+        }
+        ink.discard();
+        ink = null;
+    }
+
+    private static final class Raider {
+        final String type;
+        int timer;
+        Vec3 aim, start;
+        Raider(String type, int timer) { this.type = type; this.timer = timer; }
+    }
+
+    private final Map<Mob, Raider> raiders = new HashMap<>();
+
+    private boolean spawnSpecial(ServerLevel level, String type, double x, int y, double z, int health, String elite) {
+        String title = switch (type) {
+            case "fox" -> "Рыжая стрела";
+            case "polar_bear" -> "Ледолом";
+            case "mooshroom" -> "Споровик";
+            case "skeleton_horse" -> "Грозовой скакун";
+            default -> null;
+        };
+        if (title == null) return false;
+        Mob mob = create(level, type, x, y, z, "gz_mob");
+        if (mob == null) return false;
+        mob.addTag("gz_special");
+        mob.setCustomName(Component.literal(elite == null ? title : title + " • " + elite));
+        mob.setGlowingTag(elite != null);
+        base(mob, Attributes.MAX_HEALTH, health);
+        mob.setHealth(health);
+        base(mob, Attributes.FOLLOW_RANGE, 48);
+        arm(mob, type, elite != null);
+        raiders.put(mob, new Raider(type, 20 + level.getRandom().nextInt(30)));
+        return true;
+    }
+
+    private ServerPlayer raidTarget(Mob mob, List<ServerPlayer> players) {
+        return players.stream().filter(p -> p.isAlive() && !p.isSpectator() && !p.isCreative()
+                && p.level() == mob.level() && !inDome(p) && p.distanceToSqr(mob) < 64 * 64)
+                .min(java.util.Comparator.comparingDouble(mob::distanceToSqr)).orElse(null);
+    }
+
+    private void raiderTick(List<ServerPlayer> players) {
+        squidTick(players);
+        for (var it = raiders.entrySet().iterator(); it.hasNext();) {
+            var entry = it.next();
+            Mob mob = entry.getKey();
+            Raider a = entry.getValue();
+            if (!mob.isAlive() || mob.isRemoved()) { it.remove(); continue; }
+            ServerPlayer target = raidTarget(mob, players);
+            if (target == null) { a.aim = null; continue; }
+            ServerLevel level = target.level();
+            boolean bear = a.type.equals("polar_bear"), fox = a.type.equals("fox");
+            boolean spores = a.type.equals("mooshroom");
+            double reach = bear ? 5 : fox ? 10 : 16;
+            if (a.aim == null) {
+                if (ticks % 10 == 0) mob.getNavigation().moveTo(target, 1.35);
+                if (--a.timer > 0 || mob.distanceTo(target) > reach || !mob.hasLineOfSight(target)) continue;
+                a.start = mob.position();
+                a.aim = bear ? a.start : target.position();
+                a.timer = fox ? 14 : 26;
+                mob.getNavigation().stop();
+                mob.getLookControl().setLookAt(target, 60, 60);
+                at(level, a.start.x, a.start.y, a.start.z,
+                        "playsound minecraft:block.note_block.pling hostile @a ~ ~ ~ 0.6 0.7");
+            }
+            Vec3 path = a.aim.subtract(a.start);
+            if (--a.timer > 0) {
+                if (a.timer % 5 == 0) for (int i = 0; i < 10; i++) {
+                    double angle = Math.PI * i / 5;
+                    double radius = bear ? 5 : 3;
+                    Vec3 v = bear || spores ? a.aim.add(radius * Math.cos(angle), 0, radius * Math.sin(angle))
+                            : a.start.lerp(a.aim, (i + 1) / 10.0);
+                    String particle = bear ? "snowflake" : spores ? "happy_villager" : fox ? "flame" : "electric_spark";
+                    at(level, v.x, v.y + 0.25, v.z, "particle minecraft:" + particle + " ~ ~ ~ 0 0.1 0 0 2 force");
+                }
+                continue;
+            }
+            if (fox) {
+                Vec3 velocity = path.normalize().scale(1.7);
+                mob.push(velocity.x, 0.35, velocity.z);
+                mob.needsSync = true;
+            }
+            for (ServerPlayer p : players) {
+                if (p.level() != level || !p.isAlive() || p.isSpectator() || p.isCreative() || inDome(p)
+                        || !mob.hasLineOfSight(p)) continue;
+                if (bear || spores) {
+                    if (p.position().distanceTo(a.aim) > (bear ? 5 : 3)) continue;
+                } else {
+                    var box = p.getBoundingBox().inflate(0.7);
+                    if (!box.contains(a.aim) && box.clip(a.start.add(0, 0.6, 0), a.aim.add(0, 0.6, 0)).isEmpty()) continue;
+                }
+                if (!p.hurtServer(level, level.damageSources().mobAttack(mob), (bear ? 6 : spores ? 3 : 5) + stage)) continue;
+                if (bear) {
+                    p.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 60, 1));
+                    p.push(0, 0.55, 0);
+                    p.needsSync = true;
+                } else if (spores) p.addEffect(new MobEffectInstance(MobEffects.POISON, 65, 0));
+                else if (!fox) p.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 60, 0));
+            }
+            at(level, a.aim.x, a.aim.y + 0.6, a.aim.z, "particle minecraft:"
+                    + (bear ? "snowflake" : spores ? "sneeze" : fox ? "crit" : "electric_spark")
+                    + " ~ ~ ~ 1 0.4 1 0.1 32 force");
+            a.aim = null;
+            a.timer = fox ? 44 : 75;
+        }
+    }
+
     private void invaders(List<ServerPlayer> players) {
         ServerPlayer random = players.get(players.get(0).getRandom().nextInt(players.size()));
         if (herder == null && --nextHerder <= 0 && runMobs(random.level().getServer()).size() < LIMIT) {
@@ -2645,7 +2891,7 @@ public class Gz {
             ServerLevel level = p.level();
             for (Mob mob : level.getEntitiesOfClass(Mob.class, p.getBoundingBox().inflate(40),
                     m -> !(m instanceof Enemy) && m.isAlive() && m.entityTags().contains("gz_mob")
-                            && !m.entityTags().contains("gz_golem") && !m.entityTags().contains("gz_trader") && !m.entityTags().contains("gz_rapper"))) {
+                            && !m.entityTags().contains("gz_special") && !m.entityTags().contains("gz_golem") && !m.entityTags().contains("gz_trader") && !m.entityTags().contains("gz_rapper"))) {
                 if (!done.add(mob)) continue;
                 mob.getNavigation().moveTo(p, 1.4);
                 double distance = mob.distanceTo(p);
@@ -2738,6 +2984,7 @@ public class Gz {
                 + "{id:\"minecraft:follow_range\",base:64}],Health:" + health + "f"
                 + (name == null ? "" : ",CustomName:\"" + name + "\"") + "}";
         int y = floorY(p.level(), (int) Math.floor(x), (int) Math.floor(z), p.getBlockY());
+        if (spawnSpecial(p.level(), type, x, y, z, health, name)) return;
         at(p.level(), x, y, z, "summon minecraft:" + type + " ~ ~ ~ " + nbt);
         if (name != null) {
             run(s, "effect give @e[tag=gz_new] minecraft:glowing infinite 0 true");
@@ -2801,7 +3048,7 @@ public class Gz {
         chases.keySet().removeIf(m -> !m.isAlive() || m.isRemoved());
         for (Mob mob : runMobs(s)) {
             String name = mob.getName().getString();
-            if (name.equals(RUNNER)) continue;
+            if (mob == squid || name.equals(RUNNER)) continue;
             var speed = mob.getAttribute(Attributes.MOVEMENT_SPEED);
             if (speed != null && !mob.entityTags().contains("gz_trader")) {
                 speed.addOrUpdateTransientModifier(new AttributeModifier(Identifier.fromNamespaceAndPath("gz", "slow"),
@@ -2850,6 +3097,8 @@ public class Gz {
 
         List<String> types = new ArrayList<>(List.of("husk", "husk", "spider", "zombie", "silverfish",
                 "pig", "cow", "chicken", "sheep"));
+        types.addAll(List.of("fox", "polar_bear"));
+        if (minutes >= 1 || stage >= 2) types.addAll(List.of("mooshroom", "skeleton_horse"));
         if (minutes >= 2 || stage >= 2) types.addAll(List.of("skeleton", "slime", "rabbit", "goat"));
         if (minutes >= 4 || stage >= 2) types.addAll(List.of("stray", "bogged"));
         if (minutes >= 1 || stage >= 2) types.add("pillager");
@@ -2903,7 +3152,10 @@ public class Gz {
         effectsTick();
         anvilTick();
 
-        if (running && quest != 9 && !players.isEmpty()) invaders(players);
+        if (running && quest != 9 && !players.isEmpty()) {
+            invaders(players);
+            raiderTick(players);
+        }
         buildTick();
         arrowTick();
         lobTick();
@@ -3317,6 +3569,16 @@ public class Gz {
         }
         if (!running || !(foe(event.getEntity()))) return;
         dropXp(event.getEntity());
+        if (event.getEntity() == squid) {
+            ServerLevel sea = (ServerLevel) squid.level();
+            for (ServerPlayer p : sea.players()) {
+                if (!p.isSpectator() && p.isAlive() && p.distanceToSqr(squid) <= 64 * 64) {
+                    due.merge(p.getUUID(), 1, Integer::sum);
+                    offerReward(p);
+                }
+            }
+            clearSquid();
+        }
         if (rapper != null && event.getEntity() == rapper && rapper.level() instanceof ServerLevel where) {
             int left = 4 + where.getRandom().nextInt(13);
             say(where.getServer(), "Школьник повержен и рассыпал золото: " + left);
@@ -3762,7 +4024,7 @@ public class Gz {
                 stand.setItemSlot(DROP_SLOTS[i], piece);
             }
             rain = new ArmorRain(level, stand, center, height);
-            say(level.getServer(), "Падает стойка с бронёй! Координаты: " + x + " " + y + " " + z);
+            stand.setGlowingTag(true);
             return;
         }
     }
