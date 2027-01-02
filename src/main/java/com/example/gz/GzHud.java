@@ -161,7 +161,8 @@ final class GzHud {
         if (state.get(16) >= 0) {
             var role = Gz.Role.values()[state.get(16)];
             int cd = state.get(17);
-            g.text(mc.font, role.title + "  [R] " + role.skill + (cd > 0 ? " " + cd + " с" : " ✓"),
+            String weapon = role == Gz.Role.CATS || state.get(18) == 0 ? "" : " +" + state.get(18);
+            g.text(mc.font, role.title + weapon + "  [R] " + role.skill + (cd > 0 ? " " + cd + " с" : " ✓"),
                     6, y - 12, cd > 0 ? 0xFFBBBBBB : 0xFF66FFCC);
         }
         String text = "Уровень " + state.get(18) + (state.get(21) > 0 ? "  [G] прокачка: " + state.get(21) : "");
@@ -182,14 +183,18 @@ final class GzHud {
         int quest = state.get(22);
         if (state.get(0) == 0 || quest == 0) return;
         Minecraft mc = Minecraft.getInstance();
-        String[] names = {"", "Зарядить портал в ад", "Войти в портал", "Зарядить алтарь пепла", "Убить Визера пепла"};
+        boolean nether = mc.player.level().dimensionType().hasCeiling();
+        boolean inEnd = mc.player.level().dimension().equals(net.minecraft.world.level.Level.END);
+        if (quest == 9 && !inEnd) quest = 8;
+        String[] names = {"", "Зарядить портал в ад", "Войти в портал", "Зарядить алтарь пепла", "Убить Визера пепла",
+                "Вернуться через портал", "Найти врата Энда", "Победить Хранителя", "Войти во врата Энда", "Победить Эндер-дракона"};
         String text = "Задание: " + names[quest];
         if (quest == 1 || quest == 3) {
             text += state.get(23) < 0 ? (quest == 1 ? "  (нажми на раму портала)" : "  (нажми на алтарь)")
                     : "  " + state.get(23) + "/" + state.get(24) + " с";
         }
-        boolean rightWorld = (quest >= 3) == mc.player.level().dimensionType().hasCeiling();
-        if (quest < 4 && rightWorld) {
+        boolean rightWorld = !inEnd && (quest >= 3 && quest <= 5) == nether;
+        if (quest < 9 && rightWorld) {
             double dx = state.get(25) - mc.player.getX();
             double dz = state.get(26) - mc.player.getZ();
             double turn = Math.toDegrees(Math.atan2(-dx, dz)) - mc.player.getYRot();

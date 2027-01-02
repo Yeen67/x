@@ -135,5 +135,9 @@
   "item.gz.glass_oath": "Glass Oath",
   "item.gz.glass_oath.desc": "+60% weapon, summon and rocket damage. Take 35% more damage.",
   "item.gz.lead_clock": "Lead Clock",
-  "item.gz.lead_clock.desc": "R cooldown −40%. Move 20% slower."
+  "item.gz.lead_clock.desc": "R cooldown −40%. Move 20% slower.",
+  "item.gz.long_grip": "Long Grip",
+  "item.gz.long_grip.desc": "+0.75 melee reach per stack. Up to 5 stacks.",
+  "item.gz.moon_arc": "Moon Arc",
+  "item.gz.moon_arc.desc": "Melee hits splash 50% damage within 2 blocks. +0.5 per extra stack."
 }
